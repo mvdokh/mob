@@ -177,7 +177,7 @@ alignment = 1
 
 [node name="Title" type="Label" parent="Pause/Box"]
 label_settings = SubResource("title")
-text = "Hearthline"
+text = "Mob"
 horizontal_alignment = 1
 
 [node name="Controls" type="Label" parent="Pause/Box"]
