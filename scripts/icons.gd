@@ -1,0 +1,45 @@
+class_name Icons
+## Small drawn symbols, so the screen needs fewer words. Each is centered on `at` and
+## about 16 pixels tall.
+
+
+static func person(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_circle(at + Vector2(0, -5), 3.5, color, true, -1, true)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(-3, 0), at + Vector2(3, 0), at + Vector2(5.5, 8), at + Vector2(-5.5, 8)]), color)
+
+
+static func sack(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_circle(at + Vector2(0, 2.5), 6.0, color, true, -1, true)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(-4, -8), at + Vector2(4, -8), at + Vector2(1.5, -2), at + Vector2(-1.5, -2)]), color)
+
+
+static func clock(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_arc(at, 7.0, 0, TAU, 24, color, 2.0, true)
+	on.draw_polyline(PackedVector2Array([at + Vector2(0, -4), at, at + Vector2(3, 1.5)]), color, 2.0, true)
+
+
+static func hammer(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(-5, 7), at + Vector2(2, -2), color, 2.5, true)
+	on.draw_line(at + Vector2(-2, -6), at + Vector2(6, 1), color, 5.0, true)
+
+
+static func chevrons(on: CanvasItem, at: Vector2, color: Color) -> void:
+	for x: float in [-5.0, 1.0]:
+		on.draw_polyline(PackedVector2Array([at + Vector2(x, -5), at + Vector2(x + 4, 0), at + Vector2(x, 5)]), color, 2.0, true)
+
+
+static func dots(on: CanvasItem, at: Vector2, color: Color) -> void:
+	for x: float in [-6.0, 0.0, 6.0]:
+		on.draw_circle(at + Vector2(x, 0), 2.0, color, true, -1, true)
+
+
+static func cross(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(-6, -6), at + Vector2(6, 6), color, 3.0, true)
+	on.draw_line(at + Vector2(6, -6), at + Vector2(-6, 6), color, 3.0, true)
+
+
+## White text with a dark edge, readable over anything. `at` is the left end of the baseline.
+static func number(on: Control, at: Vector2, text: String, color := Color.WHITE, font_size := 20) -> void:
+	var font := on.get_theme_default_font()
+	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 6, Color(0, 0, 0, 0.65))
+	on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
