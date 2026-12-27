@@ -31,6 +31,7 @@ func _check_seeds(from: int, to: int) -> void:
 	var unfair: Array[int] = []
 	var missing: Array[int] = []
 	var overlapping: Array[int] = []
+	var fewest_huts := 99
 	for s in range(from, to):
 		var plan := WorldPlan.generate(s)
 		if not plan.problems().is_empty():
@@ -41,9 +42,15 @@ func _check_seeds(from: int, to: int) -> void:
 			for j in i:
 				if plan.stations[i].at.distance_to(plan.stations[j].at) < 4.0:
 					overlapping.append(s)
+			if plan.huts.any(func(h: Vector3) -> bool: return h.distance_to(plan.stations[i].at) < 3.5):
+				overlapping.append(s)
+		if plan.rival.length() < WorldPlan.RIVAL_DISTANCE - 1.0:
+			unfair.append(s)
+		fewest_huts = mini(fewest_huts, plan.huts.size())
 	check(unfair.is_empty(), "%d lands are all fair %s" % [to - from, unfair])
 	check(missing.is_empty(), "every home has all its stations %s" % [missing])
-	check(overlapping.is_empty(), "no stations overlap %s" % [overlapping])
+	check(overlapping.is_empty(), "no stations or huts overlap %s" % [overlapping])
+	check(fewest_huts >= 4, "every village has room for at least %d huts" % fewest_huts)
 
 
 ## The plan says every site and camp can be walked to. Check the real navigation mesh agrees.
@@ -63,6 +70,8 @@ func _check_routes(seeds: Array) -> void:
 		for o in site.outposts:
 			if not _arrives(_route(map, home, o.entry_point()), o.entry_point()):
 				broken.append("%s at %s" % [o.title, o.global_position.round()])
+		if not _arrives(_route(map, home, site.stronghold.entry_point()), site.stronghold.entry_point()):
+			broken.append("red camp at %s" % site.stronghold.global_position.round())
 		for camp in world.plan.camps:
 			if not _arrives(_route(map, world.walkable_point(camp), home), home):
 				broken.append("camp at %s" % camp.round())
@@ -90,7 +99,6 @@ func _load_land(s: int) -> void:
 	main.restart(false)
 	await frames(8)
 	adopt(current_scene)
-	raids.enabled = false
 	await frames(4)
 
 
@@ -117,13 +125,17 @@ func _check_walks(seeds: Array) -> void:
 		site.supplies = 1000
 		var goals := site.outposts.duplicate()
 		goals.sort_custom(func(a: Outpost, b: Outpost) -> bool: return a.global_position.length() < b.global_position.length())
-		goals = goals.slice(0, squad.workers.size())
+		goals = goals.slice(0, 5)
 		for i in goals.size():
 			await select([i + 1])
 			squad.order_station(goals[i])
+		await select([6])
+		squad.order_go(site.stronghold.entry_point())
 		await until(func() -> bool: return goals.all(func(o: Outpost) -> bool: return o.is_lit()), 90)
 		var cold := goals.filter(func(o: Outpost) -> bool: return not o.is_lit()).map(func(o: Outpost) -> Vector3: return o.global_position.round())
 		check(cold.is_empty(), "seed %d: workers reach and light the %d nearest outposts %s" % [s, goals.size(), cold])
+		await until(func() -> bool: return worker(6).order == Worker.Order.HOLD, 60)
+		check(worker(6).global_position.distance_to(site.stronghold.global_position) < 5.0, "seed %d: someone gets to the red camp, %d m away" % [s, site.stronghold.global_position.length()])
 
 		# Put the outposts out, so that raiders walk all the way home, and clear the way.
 		for o: Outpost in goals:
@@ -137,7 +149,7 @@ func _check_walks(seeds: Array) -> void:
 		var arrived := func(r: Raider) -> bool: return r.global_position.length() < 5.0
 		for i in 60 * 70:
 			await physics_frame
-			site.beacon.health = 100
+			site.beacon.health = Beacon.MAX_HEALTH
 			if walkers.keys().all(arrived):
 				break
 		var lost := walkers.keys().filter(func(r: Raider) -> bool: return not arrived.call(r)).map(func(r: Raider) -> String: return "from %s, now at %s" % [walkers[r].round(), r.global_position.round()])
@@ -161,7 +173,8 @@ func case_walk_out_and_light() -> void:
 	check(seconds > outpost.global_position.length() / 7.0, "and it took a believable time")
 	check(outpost.is_lit(), "a worker walks %d m and lights the %s in %d s" % [outpost.global_position.length(), outpost.title.to_lower(), seconds])
 	check(worst < 0.6, "feet stay on the ground the whole way, worst %.2f m" % worst)
-	check(site.supplies == 20 - ceili(15 * site.build_factor()) or site.supplies <= 20, "it costs supplies, %d left" % site.supplies)
+	check(site.supplies < 20, "it costs supplies, %d left" % site.supplies)
+	check(w.auto, "and the worker is free again")
 	var before := site.supplies
 	await frames(60 * 17)
 	check(site.supplies > before, "a lit outpost sends supplies: %d in 17 s" % (site.supplies - before))
@@ -176,12 +189,16 @@ func _light(outpost: Outpost) -> void:
 func case_perks() -> void:
 	check(world.plan.home_biome() == WorldPlan.Biome.FOREST, "this home is in a forest")
 	check(site.get_node("Tower1").price() == 12, "so a 20 tower costs 12")
-	raids.phase = Raids.Phase.GATHERING
-	raids.camps = world.plan.camps.slice(0, 1)
-	check(raids.marked_camps().is_empty(), "no lookout, no raid on the compass")
+	var fighter := worker(2)
+	fighter.arm()
+	await frames(2)
+	var blunt := fighter.damage
 	_light(_nearest_outpost(WorldPlan.Biome.HIGHLANDS))
-	check(raids.marked_camps().size() == 1, "a lookout marks it")
+	await frames(2)
+	check(fighter.damage > blunt, "a quarry sharpens spears: %d against %d" % [fighter.damage, blunt])
 	var w := worker(1)
+	w.global_position = world.walkable_point(Vector3(0, 0, 40))  # Away from the warmth of your fire.
+	w.hold()
 	w.health = 1
 	await frames(60 * 12)
 	var plain := w.health
@@ -192,25 +209,24 @@ func case_perks() -> void:
 	check(w.health > plain, "herbs heal faster: %d against %d in 12 s" % [w.health, plain])
 
 
-func case_outposts_house_people() -> void:
-	site.supplies = 1000
-	player.global_position = Vector3(0, 0.2, 7)
-	player.velocity = Vector3.ZERO
-	aim_at(site.beacon.global_position + Vector3.UP * 1.5)
-	await frames(5)
-	for i in 3:
-		await tap(KEY_E)
-	check(squad.workers.size() == 6 and site.room() == 6, "home has room for 6, not %d" % squad.workers.size())
-	for i in 4:
-		_light(site.outposts[i])
-		await tap(KEY_E)
-		await tap(KEY_E)
-	check(squad.workers.size() == 9 and site.room() == 9, "each lit outpost makes room for one more, up to 9")
-	check(site.supplies >= 940 and site.supplies < 950, "and only the 4 who came were paid for, %d left" % site.supplies)
-	site.outposts[0].take_damage(1000)
-	site.outposts[1].take_damage(1000)
+func case_fires_house_people() -> void:
+	site.supplies = 10000
+	for i in 50:
+		commander.add_person(true)
+	check(squad.workers.size() == 12 and site.room() == 12, "home has room for 12, not %d" % squad.workers.size())
+	for o in site.outposts:
+		_light(o)
+	await frames(2)
+	check(site.room() == mini(40, 12 + 3 * site.outposts.size()), "%d fires make room for %d" % [site.outposts.size(), site.room()])
+	for i in 50:
+		commander.add_person(true)
+	check(squad.workers.size() == site.room(), "and they all fit: %d people" % squad.workers.size())
+	var huts := site._huts.filter(func(h: Node3D) -> bool: return h.visible)
+	check(huts.size() == site._huts.size(), "the village has grown to %d huts" % huts.size())
+	for o in site.outposts:
+		o.take_damage(1000)
 	await frames(3)
-	check(site.room() == 8 and squad.workers.size() == 9, "nobody leaves when one goes dark, there's just no room for new people")
+	check(site.room() == 12 and squad.workers.size() > 12, "nobody leaves when fires go out, there's just no room for new people")
 
 
 func case_ground_changes_speed() -> void:
@@ -231,11 +247,11 @@ func case_raiders_take_outposts_on_the_way() -> void:
 	_light(outpost)
 	var raider := spawn_raider(world.walkable_point(outpost.global_position * 1.15) + Vector3.UP * 0.3)
 	await until(func() -> bool: return outpost.health < outpost.full_health, 40)
-	check(site.beacon.health == 100 and outpost.health < outpost.full_health, "raiders hit the nearest fire first")
+	check(site.beacon.health == Beacon.MAX_HEALTH and outpost.health < outpost.full_health, "raiders hit the nearest fire first")
 	await until(func() -> bool: return not outpost.is_lit(), 60)
 	check(not outpost.is_lit() and not main.over, "it goes dark, but that doesn't end the run")
-	await until(func() -> bool: return site.beacon.health < 100, 90)
-	check(site.beacon.health < 100, "then they come for home")
+	await until(func() -> bool: return site.beacon.health < Beacon.MAX_HEALTH, 90)
+	check(site.beacon.health < Beacon.MAX_HEALTH, "then they come for home")
 	raider.take_damage(100)
 
 

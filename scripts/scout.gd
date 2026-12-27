@@ -1,9 +1,8 @@
 class_name Scout
 extends Node
-## Notices outposts as you see them. Nearby ones always count. Farther ones need a clear
+## Notices fires as you see them. Nearby ones always count. Farther ones need a clear
 ## line of sight, so high ground is worth climbing and forests hide things.
 
-signal found(outpost: Outpost)
 
 const NEAR := 40.0
 const FAR := 190.0
@@ -25,7 +24,6 @@ func _physics_process(delta: float) -> void:
 	for outpost in site.outposts:
 		if not outpost.known and can_see(outpost):
 			outpost.known = true
-			found.emit(outpost)
 
 
 func can_see(outpost: Outpost) -> bool:

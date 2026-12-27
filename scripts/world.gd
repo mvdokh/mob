@@ -11,22 +11,23 @@ const CHUNK := 32                  ## Grid squares per side of one terrain mesh.
 const NAV_CELL := 0.5
 const TREE_RADIUS := 0.45
 const ROAD_SPEED := 1.2
+const HUT_SIZE := Vector3(2.5, 2.4, 2.5)
 const WADE_DEPTH := 0.9            ## Water deeper than this stops you.
 
 ## How fast people and raiders move on each biome's ground.
 const GROUND_SPEED: Array[float] = [1.0, 0.9, 0.85, 0.65]
 
 const GROUND_COLORS: Array[Color] = [
-	Color(0.58, 0.64, 0.38), Color(0.36, 0.47, 0.30), Color(0.58, 0.56, 0.52), Color(0.38, 0.42, 0.31),
+	Color(0.47, 0.54, 0.27), Color(0.31, 0.38, 0.20), Color(0.50, 0.50, 0.37), Color(0.33, 0.35, 0.21),
 ]
-const SAND := Color(0.78, 0.72, 0.56)
-const CLIFF := Color(0.42, 0.40, 0.39)
-const ROAD := Color(0.64, 0.55, 0.42)
+const ROAD := Color(0.55, 0.45, 0.33)
 
 ## Set before loading the scene to choose the land. Otherwise it's a random one.
 static var next_plan: WorldPlan
 
 var plan: WorldPlan
+var _scenery := Scenery.new()
+var _height_map: ImageTexture
 
 @onready var _region: NavigationRegion3D = $NavigationRegion
 
@@ -34,15 +35,23 @@ var plan: WorldPlan
 func _ready() -> void:
 	plan = next_plan if next_plan else WorldPlan.generate(randi() % 100000)
 	next_plan = null
+	var sky: Sky = $"../Environment".environment.sky
+	sky.sky_material.set_shader_parameter("noise", Textures.noise())
 	_build_ground()
 	_build_water()
-	_build_trees()
-	_build_rocks()
+	_block_trees_and_rocks()
+	_scenery.build(self)
+	add_child(_scenery)
 	for b in plan.blocks:
 		_add_block(b)
 
 
 # --- Asking about the ground ---
+
+## Routes and walkable points only work once this is true, a few frames in.
+func is_mapped() -> bool:
+	return NavigationServer3D.map_get_iteration_id(get_world_3d().navigation_map) > 0
+
 
 func on_ground(point: Vector3) -> Vector3:
 	return Vector3(point.x, plan.height_at(point.x, point.z), point.z)
@@ -65,29 +74,55 @@ func too_deep(point: Vector3) -> bool:
 	return plan.sea_level - plan.height_at(point.x, point.z) > WADE_DEPTH
 
 
+## Lets a shader look up the ground's height. It has to include heights.gdshaderinc.
+func show_heights(material: ShaderMaterial) -> void:
+	if not _height_map:
+		_height_map = ImageTexture.create_from_image(
+			Image.create_from_data(plan.side, plan.side, false, Image.FORMAT_RF, plan.heights.to_byte_array()))
+	material.set_shader_parameter("heights", _height_map)
+	material.set_shader_parameter("origin", plan.origin)
+	material.set_shader_parameter("cell", WorldPlan.CELL)
+	material.set_shader_parameter("sea", plan.sea_level)
+
+
 # --- Building it ---
 
 func _build_ground() -> void:
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.vertex_color_is_srgb = true
-	material.roughness = 1.0
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/ground.gdshader")
+	material.set_shader_parameter("noise", Textures.noise())
+	material.set_shader_parameter("bumps", Textures.bumps())
+	material.set_shader_parameter("sea", plan.sea_level)
 	var squares := plan.side - 1
 	for cz in range(0, squares, CHUNK):
 		for cx in range(0, squares, CHUNK):
+			var wide := mini(CHUNK, squares - cx)
+			var deep := mini(CHUNK, squares - cz)
 			var corners := PackedVector3Array()
 			var normals := PackedVector3Array()
 			var colors := PackedColorArray()
-			for iz in range(cz, mini(cz + CHUNK, squares)):
-				for ix in range(cx, mini(cx + CHUNK, squares)):
+			for iz in range(cz, cz + deep + 1):
+				for ix in range(cx, cx + wide + 1):
 					var i := iz * plan.side + ix
-					_add_triangle(corners, normals, colors, i, i + 1, i + plan.side)
-					_add_triangle(corners, normals, colors, i + 1, i + plan.side + 1, i + plan.side)
+					corners.append(plan.point(i))
+					normals.append(_normal_at(ix, iz))
+					var color := ground_color(i).srgb_to_linear()
+					color.a = 0.0 if plan.biomes[i] == WorldPlan.Biome.MARSH else 1.0  # How sandy its shore is.
+					colors.append(color)
+			var order := PackedInt32Array()
+			var faces := PackedVector3Array()
+			for iz in deep:
+				for ix in wide:
+					var i := iz * (wide + 1) + ix
+					for corner: int in [i, i + 1, i + wide + 1, i + 1, i + wide + 2, i + wide + 1]:
+						order.append(corner)
+						faces.append(corners[corner])
 			var arrays := []
 			arrays.resize(Mesh.ARRAY_MAX)
 			arrays[Mesh.ARRAY_VERTEX] = corners
 			arrays[Mesh.ARRAY_NORMAL] = normals
 			arrays[Mesh.ARRAY_COLOR] = colors
+			arrays[Mesh.ARRAY_INDEX] = order
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 			mesh.surface_set_material(0, material)
@@ -96,32 +131,30 @@ func _build_ground() -> void:
 			add_child(instance)
 
 			var shape := ConcavePolygonShape3D.new()
-			shape.set_faces(corners)
+			shape.set_faces(faces)
 			_add_collider(shape, Vector3.ZERO)
 
 
-## One flat-shaded triangle. Its color says what the ground is.
-func _add_triangle(corners: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, a: int, b: int, c: int) -> void:
-	var pa := plan.point(a)
-	var pb := plan.point(b)
-	var pc := plan.point(c)
-	var normal := (pc - pa).cross(pb - pa).normalized()
-	var color: Color
-	var low := minf(pa.y, minf(pb.y, pc.y))
-	if normal.y < 0.82:
-		color = CLIFF
-	elif low < plan.sea_level + 0.9:
-		color = SAND if plan.biomes[a] != WorldPlan.Biome.MARSH else GROUND_COLORS[WorldPlan.Biome.MARSH].darkened(0.15)
-	elif plan.roads[a] + plan.roads[b] + plan.roads[c] >= 2:
-		color = ROAD
-	else:
-		color = (GROUND_COLORS[plan.biomes[a]] + GROUND_COLORS[plan.biomes[b]] + GROUND_COLORS[plan.biomes[c]]) / 3.0
-	# A little variation keeps big areas from looking like plastic.
-	color = color.lightened(0.05 * (hash(a * 2 + (1 if b > c else 0)) % 100) / 100.0)
-	for p: Vector3 in [pa, pb, pc]:
-		corners.append(p)
-		normals.append(normal)
-		colors.append(color)
+func _normal_at(ix: int, iz: int) -> Vector3:
+	var last := plan.side - 1
+	var west := plan.heights[iz * plan.side + maxi(ix - 1, 0)]
+	var east := plan.heights[iz * plan.side + mini(ix + 1, last)]
+	var north := plan.heights[maxi(iz - 1, 0) * plan.side + ix]
+	var south := plan.heights[mini(iz + 1, last) * plan.side + ix]
+	return Vector3(west - east, 2.0 * WorldPlan.CELL, north - south).normalized()
+
+
+## What color the soil is at one grid point. Neighbors blend into each other.
+func ground_color(i: int) -> Color:
+	if plan.roads[i]:
+		return ROAD
+	var total := GROUND_COLORS[plan.biomes[i]] * 2.0
+	var weight := 2.0
+	for step: int in [-1, 1, -plan.side, plan.side]:
+		if i + step >= 0 and i + step < plan.biomes.size():
+			total += GROUND_COLORS[plan.biomes[i + step]]
+			weight += 1.0
+	return total / weight
 
 
 func _build_water() -> void:
@@ -129,76 +162,28 @@ func _build_water() -> void:
 		return
 	var mesh := PlaneMesh.new()
 	mesh.size = Vector2(2400, 2400)
-	var material := Shapes.material(Color(0.25, 0.42, 0.50, 0.86))
-	material.roughness = 0.35
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://shaders/water.gdshader")
+	material.set_shader_parameter("waves", Textures.waves())
+	material.set_shader_parameter("noise", Textures.noise())
 	mesh.material = material
 	var water := MeshInstance3D.new()
 	water.mesh = mesh
 	water.position.y = plan.sea_level
+	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
 
 
-func _build_trees() -> void:
-	var trunk := CylinderMesh.new()
-	trunk.top_radius = 0.14
-	trunk.bottom_radius = 0.24
-	trunk.height = 2.0
-	trunk.radial_segments = 5
-	trunk.rings = 1
-	trunk.material = Shapes.material(Color(0.34, 0.26, 0.19))
-	var crown := CylinderMesh.new()
-	crown.top_radius = 0.0
-	crown.bottom_radius = 1.9
-	crown.height = 5.2
-	crown.radial_segments = 7
-	crown.rings = 1
-	crown.material = Shapes.material(Color(0.24, 0.38, 0.24))
-	var shape := CylinderShape3D.new()
-	shape.radius = TREE_RADIUS
-	shape.height = 5.0
-	_plant(plan.trees, trunk, 0.9, 1.0)
-	_plant(plan.trees, crown, 4.0, 1.0)
+func _block_trees_and_rocks() -> void:
+	var trunk := CylinderShape3D.new()
+	trunk.radius = TREE_RADIUS
+	trunk.height = 5.0
 	for at in plan.trees:
-		_add_collider(shape, at + Vector3.UP * 2.0, PROP_LAYER)
-
-
-func _build_rocks() -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = 0.9
-	mesh.height = 1.5
-	mesh.radial_segments = 6
-	mesh.rings = 3
-	mesh.material = Shapes.material(Color(0.47, 0.46, 0.45))
-	var shape := SphereShape3D.new()
-	shape.radius = 0.9
-	_plant(plan.rocks, mesh, 0.3, 1.6)
+		_add_collider(trunk, at + Vector3.UP * 2.0, PROP_LAYER)
+	var boulder := SphereShape3D.new()
+	boulder.radius = 0.9
 	for at in plan.rocks:
-		_add_collider(shape, at + Vector3.UP * 0.2, PROP_LAYER)
-
-
-## Draws one mesh at many places, split into areas so hidden ones cost nothing.
-func _plant(places: PackedVector3Array, mesh: Mesh, lift: float, stretch: float) -> void:
-	var area := CHUNK * WorldPlan.CELL / 2.0
-	var groups: Dictionary[Vector2i, Array] = {}
-	for at in places:
-		var key := Vector2i(floori(at.x / area), floori(at.z / area))
-		if not groups.has(key):
-			groups[key] = []
-		groups[key].append(at)
-	for key in groups:
-		var many := MultiMesh.new()
-		many.transform_format = MultiMesh.TRANSFORM_3D
-		many.mesh = mesh
-		many.instance_count = groups[key].size()
-		for i in groups[key].size():
-			var at: Vector3 = groups[key][i]
-			var random := float(hash(at) % 1000) / 1000.0
-			var size := 0.8 + random * 0.5
-			var turned := Basis(Vector3.UP, random * TAU).scaled(Vector3(size * lerpf(1.0, stretch, random), size, size))
-			many.set_instance_transform(i, Transform3D(turned, at + Vector3.UP * lift * size))
-		var instance := MultiMeshInstance3D.new()
-		instance.multimesh = many
-		add_child(instance)
+		_add_collider(boulder, at + Vector3.UP * 0.2, PROP_LAYER)
 
 
 func _add_block(b: Array) -> void:
@@ -254,8 +239,28 @@ func build_navigation(stations: Array[Station]) -> void:
 	for station in stations:
 		if station.solid:
 			_cut_out(source, station.global_position, station.size)
+		for at in station.blockers():
+			_cut_out(source, at, Stronghold.TENT_SIZE)
+	for at in plan.huts:
+		_cut_out(source, at, HUT_SIZE)
+	_clear_grass(stations)
 	NavigationServer3D.bake_from_source_geometry_data(nav, source)
 	_region.navigation_mesh = nav
+
+
+func _clear_grass(stations: Array[Station]) -> void:
+	var places: Array[Rect2] = []
+	for station in stations:
+		places.append(_area(station.global_position, station.size, 0.7))
+		for at in station.blockers():
+			places.append(_area(at, Stronghold.TENT_SIZE, 0.2))
+	for at in plan.huts:
+		places.append(_area(at, HUT_SIZE, 0.2))
+	_scenery.clear_ground(places)
+
+
+func _area(at: Vector3, size: Vector3, margin: float) -> Rect2:
+	return Rect2(at.x - size.x / 2.0, at.z - size.z / 2.0, size.x, size.z).grow(margin)
 
 
 func _cut_out(source: NavigationMeshSourceGeometryData3D, at: Vector3, size: Vector3) -> void:

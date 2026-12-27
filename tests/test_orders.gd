@@ -35,6 +35,7 @@ func case_mouse_look() -> void:
 
 func case_pick_one_and_go() -> void:
 	var w := squad.workers[2]
+	var before := squad.workers[0].global_position
 	aim_at(w.aim_center())
 	await frames(3)
 	check(commander.hovered == w, "aimed worker is highlighted")
@@ -48,7 +49,7 @@ func case_pick_one_and_go() -> void:
 	check(w.order == Worker.Order.GO, "right click sends them")
 	await until(func() -> bool: return w.order == Worker.Order.HOLD, 10)
 	check(w.global_position.distance_to(goal) < 0.6, "arrives at the spot, off by %.2f" % w.global_position.distance_to(goal))
-	check(squad.workers[0].order == Worker.Order.HOLD and squad.workers[0].global_position.distance_to(Vector3(-4.5, 0, 3.5)) < 0.1, "unselected workers stay put")
+	check(squad.workers[0].order == Worker.Order.HOLD and squad.workers[0].global_position.distance_to(before) < 0.1, "unselected workers stay put")
 
 
 func case_group_goes_around_block() -> void:
@@ -66,8 +67,7 @@ func case_group_goes_around_block() -> void:
 			break
 	check(inside == 0, "nobody walks through a block")
 	for w in squad.workers:
-		check(w.order == Worker.Order.HOLD, "worker %d finishes" % w.number)
-		check(w.global_position.distance_to(goal) < 4.0, "worker %d ends near the spot (%.1f m)" % [w.number, w.global_position.distance_to(goal)])
+		check(w.order == Worker.Order.HOLD and w.global_position.distance_to(goal) < 4.0, "someone ends near the spot (%.1f m)" % w.global_position.distance_to(goal))
 	check(min_gap() > 0.7, "nobody overlaps, closest pair %.2f m" % min_gap())
 
 
@@ -129,9 +129,7 @@ func case_follow_back_and_forth() -> void:
 
 
 func case_hold_midway() -> void:
-	await tap(KEY_1)
-	await tap(KEY_2)
-	check(squad.selection().size() == 2, "number keys add to the selection")
+	await select([1, 2])
 	aim_at(Vector3(-4, 0, -14))
 	await frames(3)
 	await click(MOUSE_BUTTON_RIGHT)
@@ -141,22 +139,20 @@ func case_hold_midway() -> void:
 	var at := w.global_position
 	await tap(KEY_R)
 	await frames(60)
-	check(w.order == Worker.Order.HOLD and w.global_position.distance_to(at) < 1.0, "hold stops them, slid %.2f m" % w.global_position.distance_to(at))
+	check(w.order == Worker.Order.HOLD and w.global_position.distance_to(at) < 1.0, "R stops them, slid %.2f m" % w.global_position.distance_to(at))
+	check(w.auto, "and leaves them to find their own work")
 
 
 func case_split_orders() -> void:
 	# The point of the prototype: different workers doing different things.
-	await tap(KEY_1)
-	await tap(KEY_2)
+	await select([1, 2])
 	await tap(KEY_F)
-	await tap(KEY_1)
-	await tap(KEY_2)
-	await tap(KEY_5)
+	await select([5])
 	aim_at(Vector3(8, 0, -10))
 	await frames(3)
 	await click(MOUSE_BUTTON_RIGHT)
 	await frames(10)
-	var o := squad.workers.map(func(w: Worker) -> int: return w.order)
+	var o := people.slice(0, 5).map(func(w: Worker) -> int: return w.order)
 	check(o == [Worker.Order.FOLLOW, Worker.Order.FOLLOW, Worker.Order.HOLD, Worker.Order.HOLD, Worker.Order.GO], "each keeps its own order: %s" % str(o))
 
 
@@ -165,8 +161,8 @@ func case_aiming_limits() -> void:
 	aim_at(Vector3(4, 0, -20))
 	await frames(3)
 	await click(MOUSE_BUTTON_RIGHT)
-	check(hud.get_node("Play/Message").text == "Nobody selected", "ordering nobody says so")
-	await tap(KEY_3)
+	check(hud.get_node("Play/Message").text == "Press Q first", "ordering nobody says what to do")
+	await select([3])
 	player.rotation.y = 0
 	player.camera.rotation.x = deg_to_rad(5)
 	await frames(3)
@@ -181,10 +177,11 @@ func case_aiming_limits() -> void:
 
 func case_picking() -> void:
 	var w := squad.workers[0]
+	for i in range(1, 6):  # Out of the way.
+		squad.workers[i].global_position = Vector3(20, 0, 20 + i)
 	w.global_position = Vector3(0, 0, -29)
 	await frames(3)
 	aim_at(w.aim_center() + Vector3(1.4, 0, 0))
-	squad.workers[2].global_position = Vector3(20, 0, 20)
 	await frames(3)
 	check(commander.hovered == w, "near miss at 40 m still picks the worker")
 	aim_at(w.aim_center() + Vector3(5, 0, 0))

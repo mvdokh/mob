@@ -4,7 +4,9 @@
 [ext_resource type="Script" path="res://scripts/crosshair.gd" id="2"]
 [ext_resource type="Script" path="res://scripts/compass.gd" id="3"]
 [ext_resource type="Script" path="res://scripts/stock.gd" id="4"]
-[ext_resource type="Script" path="res://scripts/raid_bar.gd" id="5"]
+[ext_resource type="Script" path="res://scripts/score.gd" id="5"]
+[ext_resource type="Script" path="res://scripts/people_panel.gd" id="6"]
+[ext_resource type="Script" path="res://scripts/pointer.gd" id="7"]
 
 [sub_resource type="Gradient" id="hurt_colors"]
 offsets = PackedFloat32Array(0.45, 1)
@@ -64,17 +66,16 @@ anchor_bottom = 1.0
 mouse_filter = 2
 script = ExtResource("2")
 
-[node name="Roster" type="VBoxContainer" parent="Play"]
+[node name="People" type="Control" parent="Play"]
 anchors_preset = 2
 anchor_top = 1.0
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = -440.0
-offset_right = 120.0
+offset_top = -190.0
+offset_right = 220.0
 offset_bottom = -20.0
 mouse_filter = 2
-theme_override_constants/separation = 6
-alignment = 2
+script = ExtResource("6")
 
 [node name="Hint" type="Label" parent="Play"]
 anchor_left = 0.5
@@ -85,9 +86,22 @@ offset_left = -360.0
 offset_top = -52.0
 offset_right = 360.0
 offset_bottom = -20.0
+text = "F  follow        R  back to work"
 label_settings = SubResource("text")
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Aim" type="Label" parent="Play"]
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -300.0
+offset_top = 18.0
+offset_right = 300.0
+offset_bottom = 74.0
+label_settings = SubResource("text")
+horizontal_alignment = 1
 
 [node name="Message" type="Label" parent="Play"]
 anchor_left = 0.5
@@ -95,13 +109,13 @@ anchor_top = 0.5
 anchor_right = 0.5
 anchor_bottom = 0.5
 offset_left = -300.0
-offset_top = 48.0
+offset_top = 82.0
 offset_right = 300.0
-offset_bottom = 80.0
+offset_bottom = 114.0
 label_settings = SubResource("text")
 horizontal_alignment = 1
 
-[node name="RaidBar" type="Control" parent="Play"]
+[node name="Score" type="Control" parent="Play"]
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -160.0
@@ -137,13 +151,20 @@ offset_bottom = 98.0
 mouse_filter = 2
 script = ExtResource("3")
 
+[node name="Pointer" type="Control" parent="Play"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("7")
+
 [node name="Announcement" type="Label" parent="Play"]
 anchor_left = 0.5
 anchor_right = 0.5
 offset_left = -400.0
-offset_top = 146.0
+offset_top = 172.0
 offset_right = 400.0
-offset_bottom = 192.0
+offset_bottom = 218.0
 label_settings = SubResource("news")
 horizontal_alignment = 1
 
@@ -182,14 +203,13 @@ horizontal_alignment = 1
 
 [node name="Controls" type="Label" parent="Pause/Box"]
 label_settings = SubResource("text")
-text = "Keep the fire lit.
+text = "Keep your fire lit. Put out the red one.
 
-WASD  move        Shift  run
-Left click  hit, or pick a person
-Right click  send, or attack
+WASD  move        Shift  run        Left click  hit, or light a fire
+Right click  send people, or attack
 
-Q  mob        G  spears        1-9  one person
-F  follow        R  stay        E  new person"
+E  add people        Q  everyone        G  fighters
+F  follow me        R  back to work        M  mute"
 horizontal_alignment = 1
 
 [node name="Start" type="Label" parent="Pause/Box"]

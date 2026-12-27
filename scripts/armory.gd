@@ -1,19 +1,18 @@
 class_name Armory
 extends Station
-## Turns a worker into a spearman, for good. Each spear costs supplies.
+## Turns a worker into a spearman, for good.
 
-const SPEAR_COST := 10
-const ARM_TIME := 2.5
+const ARM_TIME := 4.0
 
-var _progress_of: Dictionary[Worker, float] = {}  ## Only people whose spear is paid for.
+var _progress_of: Dictionary[Worker, float] = {}
 
 
 func _status() -> String:
-	return str(SPEAR_COST)
+	return ""
 
 
-func is_waiting(worker: Worker) -> bool:
-	return not _progress_of.has(worker)
+func _act() -> Puppet.Act:
+	return Puppet.Act.TEND
 
 
 func release(worker: Worker) -> void:
@@ -23,11 +22,7 @@ func release(worker: Worker) -> void:
 
 func _work(here: Array[Worker], delta: float) -> void:
 	for w in here:
-		if not _progress_of.has(w):
-			if site.spend(SPEAR_COST):
-				_progress_of[w] = 0.0
-			continue
-		_progress_of[w] += delta / ARM_TIME
+		_progress_of[w] = _progress_of.get(w, 0.0) + delta / ARM_TIME
 		if _progress_of[w] >= 1.0:
 			w.arm()  # This also releases them.
 
@@ -45,3 +40,4 @@ func _model(parent: Node3D) -> void:
 		var x := (i - 2) * 0.42
 		Shapes.cylinder(parent, 0.03, 0.03, 2.0, Vector3(x, 1.0, 0.15), Color(0.45, 0.34, 0.22))
 		Shapes.cylinder(parent, 0.0, 0.09, 0.35, Vector3(x, 2.15, 0.15), Color(0.85, 0.87, 0.9))
+	Torch.post(parent, Vector3(1.6, 0, 0))

@@ -1,6 +1,6 @@
 class_name Hud
 extends CanvasLayer
-## Everything drawn over the game: raids, supplies, the roster, short notices and endings.
+## Everything drawn over the game: the score, supplies, your people, short notices and endings.
 
 signal resume_requested
 signal restart_requested(same_land: bool)
@@ -18,8 +18,8 @@ var _announce_tween: Tween
 var _alarm_tween: Tween
 var _end_shown_at := 0
 
-@onready var _roster: VBoxContainer = $Play/Roster
 @onready var _hint: Label = $Play/Hint
+@onready var _aim: Label = $Play/Aim
 @onready var _message: Label = $Play/Message
 @onready var _announcement: Label = $Play/Announcement
 @onready var _hurt: TextureRect = $Play/Hurt
@@ -37,13 +37,14 @@ func _ready() -> void:
 	_dark.modulate.a = 0.0
 	$Play/Stock.site = site
 	$Play/Stock.squad = squad
-	$Play/RaidBar.raids = raids
+	$Play/People.site = site
+	$Play/People.squad = squad
+	$Play/Score.raids = raids
+	$Play/Score.site = site
 	commander.refused.connect(show_message)
-	squad.roster_changed.connect(_rebuild_roster)
 	site.beacon.damaged.connect(_flash_bar)
 	_pause.gui_input.connect(_on_pause_input)
 	_end.gui_input.connect(_on_end_input)
-	_rebuild_roster()
 
 
 func show_pause(paused: bool) -> void:
@@ -56,7 +57,7 @@ func show_end(won: bool, summary: String) -> void:
 	_pause.visible = false
 	_end.visible = true
 	_end_shown_at = Time.get_ticks_msec()
-	$End/Box/Title.text = "The beacon held" if won else "The beacon went out"
+	$End/Box/Title.text = "You win" if won else "Your fire went out"
 	$End/Box/Summary.text = summary
 
 
@@ -90,28 +91,27 @@ func _flash_bar() -> void:
 	_alarm_tween.tween_property(_fill, "color", Worker.ACCENT, 0.6)
 
 
-func _rebuild_roster() -> void:
-	for chip in _roster.get_children():
-		_roster.remove_child(chip)
-		chip.queue_free()
-	var mob := MobChip.new()
-	mob.squad = squad
-	_roster.add_child(mob)
-	for w in squad.workers:
-		var chip := WorkerChip.new()
-		chip.worker = w
-		chip.camera = commander.camera
-		_roster.add_child(chip)
-
-
 func _process(delta: float) -> void:
-	_hint.visible = commander.can_call_settler() and squad.workers.size() < site.room()
-	_hint.text = "E   new person   %d" % Beacon.SETTLER_COST
-	_hint.modulate = Color.WHITE if site.supplies >= Beacon.SETTLER_COST else TOO_DEAR
+	_hint.visible = not squad.selection().is_empty()
+	_show_aim()
 	_fill.anchor_right = float(site.beacon.health) / Beacon.MAX_HEALTH
 	var you := commander.player
 	_hurt.modulate.a = 1.0 - float(you.health) / Player.MAX_HEALTH
 	_dark.modulate.a = move_toward(_dark.modulate.a, 0.85 if you.down else 0.0, delta * 2.0)
+
+
+## The name and price of what you're pointing at. Red means you can't afford it yet.
+func _show_aim() -> void:
+	var station := commander.aim_station
+	_aim.visible = station != null
+	if station:
+		var fire := station as Outpost
+		_aim.text = station.label()
+		_aim.modulate = Worker.ACCENT if station.is_affordable() else TOO_DEAR
+		if fire and fire.red:
+			_aim.modulate = Worker.ACCENT if commander.guide.is_strong_enough(fire) else TOO_DEAR
+		elif fire and fire.is_affordable() and commander.player.cold_fire_in_reach() == fire:
+			_aim.text = fire.title + "\nLeft click to light it"
 
 
 func _on_pause_input(event: InputEvent) -> void:

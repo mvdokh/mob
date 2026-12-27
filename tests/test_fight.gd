@@ -9,13 +9,12 @@ func selected() -> int:
 
 func case_mob() -> void:
 	await tap(KEY_Q)
-	check(selected() == 5 and squad.is_mob_selected(), "Q selects the whole mob")
+	check(selected() == 6, "Q selects the whole mob")
 	await tap(KEY_Q)
 	check(selected() == 0, "Q again drops them all")
 	await select([2, 4])
 	await tap(KEY_Q)
-	check(selected() == 5, "with only some selected, Q takes everyone")
-	check(hud.get_node("Play/Roster").get_child(0) is MobChip, "and Mob sits on top of the roster")
+	check(selected() == 6, "with only some selected, Q takes everyone")
 
 
 ## Clears the field, so nobody helps.
@@ -103,7 +102,9 @@ func case_mob_attacks() -> void:
 	await until(func() -> bool: return not is_instance_valid(second) or second.dead, 10)
 	check(not is_instance_valid(second) or second.dead, "and the next one close by")
 	await frames(30)
-	check(squad.workers.all(func(w: Worker) -> bool: return w.order == Worker.Order.HOLD), "then they stay put")
+	check(squad.workers.all(func(w: Worker) -> bool: return w.order == Worker.Order.HOLD and not w.auto), "then they wait for you")
+	await frames(60 * 13)
+	check(squad.workers.all(func(w: Worker) -> bool: return w.auto), "and after a while go back to their own work")
 
 
 func case_new_orders_stop_an_attack() -> void:
@@ -130,16 +131,15 @@ func case_few_words() -> void:
 	await frames(60 * 4)
 	aim_at(Vector3(30, 1, 11))
 	await frames(5)
-	var numbers := squad.workers.size()  # The ones over people's heads.
-	check(words(main) - numbers == 0, "just looking around: no words, only %d" % (words(main) - numbers))
+	check(words(main) == 0, "just looking around: %d words, besides the guide's" % words(main))
 	aim_at(site.beacon.global_position + Vector3.UP * 1.6)
 	await frames(5)
-	check(words(main) - numbers <= 9, "looking at the beacon: %d words" % (words(main) - numbers))
+	check(words(main) <= 4, "looking at your fire: %d words" % words(main))
+	await tap(KEY_Q)
+	check(words(main) <= 10, "with people picked: %d words" % words(main))
 	main.pause()
 	await frames(2)
-	check(words(hud) <= 50, "start screen: %d words" % words(hud))
+	check(words(hud) <= 60, "start screen: %d words" % words(hud))
 	for station in site.get_children():
 		if station is Station:
-			station.highlighted = true
-			station._refresh_label()
-			check(station._label.text.split("\n").size() <= 2, "label: %s" % station._label.text.replace("\n", " / "))
+			check(station.label().split("\n").size() <= 2, "label: %s" % station.label().replace("\n", " / "))

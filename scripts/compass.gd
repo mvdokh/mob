@@ -1,7 +1,7 @@
 class_name Compass
 extends Control
-## A strip showing what lies in the direction you're looking: home, outposts you've
-## found, and raids if you have a lookout. The one nearest the middle shows its distance.
+## A strip showing what lies in the direction you're looking: home, fires you've found,
+## the red camp, and where a raid is gathering. The one nearest the middle shows its distance.
 
 const SPAN := deg_to_rad(150)      ## How much of the horizon the strip covers.
 const HOME_COLOR := Color(1.0, 0.55, 0.2)
@@ -23,9 +23,11 @@ func _draw() -> void:
 	var marks: Array[Dictionary] = [{"at": site.beacon.global_position, "color": HOME_COLOR, "lit": true}]
 	for o in site.outposts:
 		if o.known:
-			marks.append({"at": o.global_position, "color": Outpost.BANNERS[o.biome], "lit": o.is_lit()})
-	for camp in raids.marked_camps():
-		marks.append({"at": camp, "color": RAID_COLOR, "lit": true})
+			marks.append({"at": o.global_position, "color": Outpost.RED if o.red else Outpost.BANNERS[o.biome], "lit": o.is_burning()})
+	marks.append({"at": site.stronghold.global_position, "color": Outpost.RED, "lit": true, "big": true})
+	if raids.phase == Raids.Phase.GATHERING:
+		for camp in raids.camps:
+			marks.append({"at": camp, "color": RAID_COLOR, "lit": true, "smoke": true})
 
 	var nearest: Dictionary = {}
 	for mark in marks:
@@ -33,7 +35,11 @@ func _draw() -> void:
 		if absf(mark.offset) > 0.5:
 			continue
 		var x: float = size.x * (0.5 + mark.offset)
-		var shape := PackedVector2Array([Vector2(x, 7), Vector2(x + 7, 15), Vector2(x, 23), Vector2(x - 7, 15)])
+		if mark.has("smoke"):
+			Icons.cross(self, Vector2(x, 15), mark.color)
+			continue
+		var r := 11.0 if mark.has("big") else 7.0
+		var shape := PackedVector2Array([Vector2(x, 15 - r), Vector2(x + r, 15), Vector2(x, 15 + r), Vector2(x - r, 15)])
 		if mark.lit:
 			draw_colored_polygon(shape, mark.color)
 		else:

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Shared by the test files: boots the real game, sends real input events, reports.
-## Raids are off unless a case turns them on. The land is the flat test map unless a
-## test file overrides make_plan().
+## The rival and the foreman are off unless a case turns them on, so nobody moves without
+## an order. The land is the flat test map unless a test file overrides make_plan().
 
 var main: Node3D
 var player: Player
@@ -11,6 +11,10 @@ var hud: Hud
 var site: Site
 var raids: Raids
 var world: World
+var rival: Rival
+var foreman: Foreman
+var guide: Guide
+var people: Array[Worker] = []     ## Everyone who was there at the start.
 var failures := 0
 
 
@@ -27,12 +31,15 @@ func _initialize() -> void:
 	root.add_child(main)
 	current_scene = main
 	await frames(5)
-	raids.enabled = false
 	if not case_name in ["case_start_and_pause", "case_mouse_look"]:  # These start with a real click.
 		main.resume()
 	await frames(10)
 	await call(case_name)
 	print("%s %s" % ["FAIL" if failures else "ok  ", args[0]])
+	if Sounds.enabled:
+		main.get_node("Sounds").hush()
+		OS.delay_msec(200)
+		await process_frame
 	quit(1 if failures else 0)
 
 
@@ -49,6 +56,15 @@ func adopt(scene: Node3D) -> void:
 	raids = main.get_node("Raids")
 	world = main.get_node("World")
 	commander = player.get_node("Commander")
+	guide = main.get_node("Guide")
+	rival = main.get_node("Rival")
+	foreman = main.get_node("Foreman")
+	raids.enabled = false
+	rival.enabled = false
+	foreman.enabled = false
+	people.assign(squad.get_children().filter(func(n: Node) -> bool: return n is Worker))
+	for raider: Node in get_nodes_in_group(&"raiders"):  # A reloaded game starts before this does.
+		raider.queue_free()
 
 
 func check(ok: bool, what: String) -> void:
@@ -125,16 +141,15 @@ func min_gap() -> float:
 
 
 func worker(number: int) -> Worker:
-	for w in squad.workers:
-		if w.number == number:
-			return w
-	return null
+	var w: Variant = people[number - 1]
+	return w if is_instance_valid(w) and not w.dead else null
 
 
 func select(numbers: Array) -> void:
-	for w in squad.workers:
-		if w.selected != (w.number in numbers):
-			await tap(KEY_0 + w.number as Key)
+	for i in people.size():
+		if is_instance_valid(people[i]) and people[i].selected != (i + 1 in numbers):
+			squad.toggle(people[i])
+	await frames(1)
 
 
 ## Points at the middle of a station and right clicks.

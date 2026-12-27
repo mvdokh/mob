@@ -1,8 +1,9 @@
 class_name Farm
 extends Station
 ## Each person working here brings in one supply every few seconds. Plains grow best.
+## New farms cost nothing but the time to build them.
 
-const HARVEST_TIME := 3.0
+const HARVEST_TIME := 7.0
 const YIELD: Array[float] = [1.0, 0.8, 0.65, 0.65]  ## By biome.
 
 var _harvest := 0.0
@@ -16,8 +17,12 @@ func _work(here: Array[Worker], delta: float) -> void:
 		Shapes.popup(self, "+1", Vector3(0, 1.6, 0), Worker.ACCENT)
 
 
+func _act() -> Puppet.Act:
+	return Puppet.Act.HOE
+
+
 func _spot(index: int) -> Vector3:
-	return global_position + Vector3(-1.4 if index % 2 == 0 else 1.4, 0, 0)
+	return global_position + Vector3((index % 3 - 1) * 1.9, 0, 0.5 - (index % 2) * 0.95)
 
 
 func _model(parent: Node3D) -> void:
@@ -25,5 +30,7 @@ func _model(parent: Node3D) -> void:
 	if not built:
 		return
 	for row in 5:
-		var z := (row - 2) * 0.95
-		Shapes.box(parent, Vector3(size.x - 0.6, 0.35, 0.3), Vector3(0, 0.22, z), Color(0.56, 0.62, 0.32))
+		Shapes.box(parent, Vector3(size.x - 0.4, 0.10, 0.42), Vector3(0, 0.10, (row - 2) * size.z / 5.0), Color(0.36, 0.28, 0.20))
+	Shapes.crops(parent, size, 5)
+	for side: float in [-1.0, 1.0]:
+		Torch.post(parent, Vector3(size.x / 2.0 + 0.25, 0, size.z / 2.0 + 0.25) * side)

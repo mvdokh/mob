@@ -8,10 +8,10 @@ func case_farm_brings_supplies() -> void:
 	await send_to(farm)
 	await until(func() -> bool: return farm.present().size() == 2, 6)
 	check(farm.present().size() == 2, "both farmers get to work")
-	check(worker(4).doing() == Worker.Doing.WORKING, "the roster says so")
+	check(worker(4).doing() == Worker.Doing.FARMING, "the panel says so")
 	var before := site.supplies
-	await frames(60 * 12)
-	check(absi(site.supplies - before - 8) <= 1, "2 farmers bring about 8 in 12 s, got %d" % (site.supplies - before))
+	await frames(60 * 21)
+	check(absi(site.supplies - before - 6) <= 1, "2 farmers bring about 6 in 21 s, got %d" % (site.supplies - before))
 	await tap(KEY_F)
 	before = site.supplies
 	await frames(60 * 4)
@@ -23,7 +23,7 @@ func case_farm_overflow_stands_guard() -> void:
 	await tap(KEY_Q)
 	await send_to(farm)
 	await until(func() -> bool: return squad.workers.all(func(w: Worker) -> bool: return w.order != Worker.Order.GO), 10)
-	check(farm.present().size() == 2, "only 2 of 5 farm")
+	check(farm.present().size() == 3, "only 3 of 6 farm")
 	var guards := squad.workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.HOLD)
 	check(guards.size() == 3, "the other 3 guard it")
 	check(guards.all(func(w: Worker) -> bool: return w.global_position.distance_to(farm.global_position) < 7), "right beside it")
@@ -48,58 +48,80 @@ func case_build_tower_and_shoot() -> void:
 	check(not w.perched and w.global_position.y < 0.5 and tower.crew.is_empty(), "comes down when called")
 
 
-func case_build_waits_for_supplies() -> void:
+func case_building_needs_supplies() -> void:
 	var tower: Watchtower = site.get_node("TowerSouth")
 	site.supplies = 5
 	player.global_position = Vector3(8, 0, 11)
 	await select([4])
 	await send_to(tower)
-	await frames(60 * 8)
-	check(not tower.built and site.supplies == 5, "nothing is spent or built without enough supplies")
-	check(worker(4).doing() == Worker.Doing.WAITING, "the roster shows them waiting")
+	check(tower.crew.is_empty() and site.supplies == 5, "nobody goes without enough supplies")
+	check(hud.get_node("Play/Message").text == "Need 20", "and it says how many you need")
 	site.earn(20)
-	await until(func() -> bool: return tower.built, 9)
-	check(tower.built and site.supplies == 5, "work starts once there's enough")
+	await click(MOUSE_BUTTON_RIGHT)
+	check(tower.crew.size() == 1 and site.supplies == 5, "sending someone pays right away")
+	await tap(KEY_R)
+	check(tower.crew.is_empty() and site.supplies == 25, "calling them back returns it")
+	await click(MOUSE_BUTTON_RIGHT)
+	await until(func() -> bool: return tower.built, 20)
+	check(tower.built and site.supplies == 5, "it's only paid for once")
+	await tap(KEY_R)
+	check(tower.built and site.supplies == 5, "and nothing comes back once it's built")
 
 
 func case_armory_gives_spears() -> void:
 	var armory: Armory = site.get_node("Armory")
 	await select([1, 2, 3])
 	await send_to(armory)
-	await until(func() -> bool: return worker(1).armed and worker(2).armed, 12)
-	var armed := squad.workers.filter(func(w: Worker) -> bool: return w.armed)
-	check(armed.size() == 2 and site.supplies == 0, "20 supplies buy exactly 2 spears")
-	check(armory.crew.size() == 1, "the third waits")
+	await until(func() -> bool: return squad.fighters().size() == 3, 14)
+	var armed := squad.fighters()
+	check(armed.size() == 3 and site.supplies == 20, "three people get spears, for free")
+	check(armed.all(func(w: Worker) -> bool: return w.auto), "then they find their own work")
+	await select([])
 	await tap(KEY_G)
-	check(squad.selection() == armed, "G selects the spears")
+	check(squad.selection() == armed, "G selects the fighters")
 	await send_to(site.get_node("Farm"))
 	await until(func() -> bool: return armed.all(func(w: Worker) -> bool: return w.order == Worker.Order.HOLD), 10)
-	check(site.get_node("Farm").crew.is_empty(), "spears don't farm, they guard")
-	check(armed[0].doing() == Worker.Doing.NOTHING, "and the roster shows them free")
+	check(site.get_node("Farm").crew.is_empty(), "they don't farm, they guard")
+	await tap(KEY_G)
+	check(squad.selection().is_empty(), "G again drops them")
 
 
-func case_beacon_tending_and_settlers() -> void:
+func case_tending_the_fire() -> void:
 	site.beacon.take_damage(20)
 	await select([3])
 	await send_to(site.beacon)
 	await until(func() -> bool: return worker(3).order == Worker.Order.WORK, 5)
+	var before := site.beacon.health
 	await frames(60 * 6)
-	check(site.beacon.health >= 84 and site.beacon.health <= 86, "tending restores about 5 in 6 s, now %d" % site.beacon.health)
-	aim_at(site.beacon.global_position + Vector3.UP * 1.6)
-	await frames(3)
+	check(absi(site.beacon.health - before - 7) <= 1, "tending restores about 7 in 6 s, got %d" % (site.beacon.health - before))
+	await until(func() -> bool: return worker(3).auto, 15)
+	check(site.beacon.health == Beacon.MAX_HEALTH and worker(3).auto, "once it's mended they go back to their own work")
+
+
+func case_adding_people() -> void:
+	player.global_position = Vector3(30, 0, 40)
 	await tap(KEY_E)
-	check(squad.workers.size() == 6 and site.supplies == 5, "E calls a settler for 15")
-	check(worker(6) != null and hud.get_node("Play/Roster").get_child_count() == 7, "they show up in the roster")
+	check(squad.workers.size() == 7 and site.supplies == 10, "E adds someone for 10, from anywhere")
+	check(squad.workers[6].global_position.distance_to(site.beacon.global_position) < 6, "they start by your fire")
+	site.supplies = 9
 	await tap(KEY_E)
-	check(squad.workers.size() == 6 and site.supplies == 5, "not without supplies")
-	site.earn(200)
-	for i in 3:
+	check(squad.workers.size() == 7 and site.supplies == 9, "not without supplies")
+	site.supplies = 1000
+	for i in 12:
 		await tap(KEY_E)
-	check(squad.workers.size() == Site.HOME_ROOM and site.supplies == 205, "a full home charges nothing, %d left" % site.supplies)
-	player.global_position = Vector3(0, 0, 40)
-	aim_at(site.beacon.global_position + Vector3.UP * 1.6)
-	await frames(3)
-	check(not commander.can_call_settler(), "you have to be near the beacon")
+	check(squad.workers.size() == Site.HOME_ROOM and site.supplies == 950, "a full home charges nothing, %d left" % site.supplies)
+	var held := InputEventKey.new()
+	held.physical_keycode = KEY_E
+	held.pressed = true
+	squad.workers[11].take_damage(100)
+	squad.workers[10].take_damage(100)
+	Input.parse_input_event(held)
+	await frames(2)
+	var again := held.duplicate()
+	again.echo = true
+	Input.parse_input_event(again)
+	await frames(2)
+	check(squad.workers.size() == 12, "holding E keeps adding")
 
 
 func case_guards_fight_and_return() -> void:
@@ -110,7 +132,7 @@ func case_guards_fight_and_return() -> void:
 	var raider := spawn_raider(Vector3(0, 0, 14))
 	await until(func() -> bool: return not is_instance_valid(raider) or raider.dead, 15)
 	check(not is_instance_valid(raider) or raider.dead, "three spears beat one raider")
-	check(squad.workers.size() == 5, "without losing anyone")
+	check(squad.workers.size() == 6, "without losing anyone")
 	await frames(60 * 4)
 	check(worker(3).global_position.distance_to(post) < 1.3, "then return to their post")
 
@@ -149,7 +171,7 @@ func case_spears_fight_on_the_way() -> void:
 	check(worker(1).global_position.distance_to(Vector3(-40, 0, 33)) < 3, "then spears carry on to where they were sent")
 
 
-func case_workers_die_and_numbers_return() -> void:
+func case_workers_die() -> void:
 	var farm: Farm = site.get_node("Farm")
 	await select([5])
 	await send_to(farm)
@@ -157,11 +179,9 @@ func case_workers_die_and_numbers_return() -> void:
 	spawn_raider(farm.global_position + Vector3(6, 0, 0))
 	spawn_raider(farm.global_position + Vector3(6, 0, 2))
 	await until(func() -> bool: return worker(5) == null, 20)
-	check(worker(5) == null and squad.workers.size() == 4, "two raiders kill a lone farmer")
+	check(worker(5) == null and squad.workers.size() == 5, "two raiders kill a lone farmer")
 	check(farm.crew.is_empty(), "which frees the farm spot")
-	check(hud.get_node("Play/Roster").get_child_count() == 5, "and the roster row")
 	check(main.people_lost == 1, "and counts as a loss")
-	check(squad.settle(Vector3(0, 0, 4)).number == 5, "the next settler takes number 5")
 	await frames(120)
 
 
@@ -187,7 +207,7 @@ func case_losing_and_restarting() -> void:
 	site.supplies = 77
 	await until(func() -> bool: return main.over, 15)
 	check(main.over and paused, "the beacon going out ends the run")
-	check(hud.get_node("End").visible and hud.get_node("End/Box/Title").text == "The beacon went out", "with the losing screen")
+	check(hud.get_node("End").visible and hud.get_node("End/Box/Title").text == "Your fire went out", "with the losing screen")
 	print("  text ", hud.get_node("End/Box/Summary").text.replace("\n", " | "))
 	await click(MOUSE_BUTTON_LEFT, Vector2(root.size) / 2)
 	check(main.over and current_scene == main, "an immediate click doesn't skip it")
@@ -199,28 +219,45 @@ func case_losing_and_restarting() -> void:
 	check(is_instance_valid(current_scene) and current_scene != main, "a later click starts a new run")
 	adopt(current_scene)
 	check(not paused and not hud.get_node("Pause").visible, "straight into play")
-	check(site.beacon.health == 100 and site.supplies == 20 and squad.workers.size() == 5 and raids.number == 1, "from a clean slate")
-	check(get_nodes_in_group(&"raiders").is_empty(), "with no leftover raiders")
+	check(site.beacon.health == Beacon.MAX_HEALTH and site.supplies == 20 and squad.workers.size() == 6 and raids.number == 1, "from a clean slate")
+	await frames(3)
+	check(raids.party().is_empty(), "with no leftover raiders")
 
 
-func case_raids_run_to_a_win() -> void:
+func case_raids_keep_growing() -> void:
 	raids.enabled = true
-	raids.rng.seed = 7
-	for i in Raids.RAIDS.size():
+	var last := 0
+	for i in 9:
 		await until(func() -> bool: return raids.phase == Raids.Phase.GATHERING, Raids.FIRST_CALM + 5)
 		var smokes := raids.get_children().filter(func(n: Node) -> bool: return n is Smoke)
-		check(smokes.size() == Raids.RAIDS[i].y, "raid %d shows smoke on %d sides" % [i + 1, smokes.size()])
+		check(smokes.size() == (2 if i >= 2 else 1), "raid %d shows smoke on %d sides" % [i + 1, smokes.size()])
 		var camps := raids.camps
 		await until(func() -> bool: return raids.phase == Raids.Phase.FIGHT, 30)
 		await physics_frame
-		var raiders := get_nodes_in_group(&"raiders")
-		check(raiders.size() == Raids.RAIDS[i].x, "raid %d brings %d raiders" % [i + 1, raiders.size()])
-		check(raiders.all(func(r: Raider) -> bool: return camps.any(func(c: Vector3) -> bool: return r.global_position.distance_to(c) < 4)), "from where the smoke was")
-		check(not main.over, "not won yet")
+		var raiders := raids.party()
+		check(raiders.size() > last, "raid %d brings %d raiders" % [i + 1, raiders.size()])
+		last = raiders.size()
+		check(raiders.all(func(r: Raider) -> bool: return camps.any(func(c: Vector3) -> bool: return r.global_position.distance_to(c) < 7)), "from where the smoke was")
+		check(raiders[0].max_health == 8 + i, "with %d health each" % raiders[0].max_health)
 		for r: Raider in raiders:
 			r.take_damage(1000)
 		await frames(5)
-	check(main.over and hud.get_node("End/Box/Title").text == "The beacon held", "beating all five wins")
+	check(not main.over, "surviving isn't winning")
+
+
+func case_red_camp_falling_wins() -> void:
+	var camp := site.stronghold
+	check(camp.red and site.red_fires().size() == 1 and site.red_fires()[0] == camp, "the rival starts with one fire")
+	camp.take_damage(camp.full_health - 1)
+	check(not main.over, "it has to go out completely")
+	player.global_position = camp.global_position + Vector3(0, 0.1, 3)
+	player.rotation.y = 0
+	await frames(3)
+	await click(MOUSE_BUTTON_LEFT)
+	await frames(3)
+	check(main.over and paused, "your own spear can finish it")
+	check(hud.get_node("End/Box/Title").text == "You win", "and that wins")
+	print("  text ", hud.get_node("End/Box/Summary").text.replace("\n", " | "))
 
 
 func case_raiders_reach_from_every_side() -> void:
@@ -229,9 +266,9 @@ func case_raiders_reach_from_every_side() -> void:
 		w.take_damage(100)
 	for i in world.plan.camps.size():
 		var camp := world.walkable_point(world.plan.camps[i])
-		site.beacon.health = 100
+		site.beacon.health = 200
 		var raider := spawn_raider(camp)
-		await until(func() -> bool: return site.beacon.health < 100, 30)
-		check(site.beacon.health < 100, "side %d reaches the beacon" % i)
+		await until(func() -> bool: return site.beacon.health < 200, 30)
+		check(site.beacon.health < 200, "side %d reaches the beacon" % i)
 		raider.take_damage(100)
 		await frames(3)

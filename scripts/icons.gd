@@ -43,3 +43,37 @@ static func number(on: Control, at: Vector2, text: String, color := Color.WHITE,
 	var font := on.get_theme_default_font()
 	on.draw_string_outline(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, 6, Color(0, 0, 0, 0.65))
 	on.draw_string(font, at, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, color)
+
+
+static func plus(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(-4, 0), at + Vector2(4, 0), color, 2.5, true)
+	on.draw_line(at + Vector2(0, -4), at + Vector2(0, 4), color, 2.5, true)
+
+
+static func spear(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(0, 10), at + Vector2(0, -4), color, 2.0, true)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -12), at + Vector2(4, -3), at + Vector2(-4, -3)]), color)
+
+
+static func wheat(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(0, 9), at + Vector2(0, -8), color, 2.0, true)
+	for y: float in [-6.0, -1.0, 4.0]:
+		on.draw_line(at + Vector2(0, y + 3), at + Vector2(-5, y - 2), color, 2.5, true)
+		on.draw_line(at + Vector2(0, y + 3), at + Vector2(5, y - 2), color, 2.5, true)
+
+
+static func axe(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(-5, 8), at + Vector2(4, -7), color, 2.5, true)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(1, -8), at + Vector2(9, -3), at + Vector2(6, 3), at + Vector2(0, -2)]), color)
+
+
+static func flag(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_line(at + Vector2(-5, 9), at + Vector2(-5, -9), color, 2.0, true)
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, -9), at + Vector2(7, -5), at + Vector2(-5, 0)]), color)
+
+
+static func flame(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_colored_polygon(PackedVector2Array([
+		at + Vector2(0, -11), at + Vector2(5, -3), at + Vector2(7, 3), at + Vector2(4, 9),
+		at + Vector2(-4, 9), at + Vector2(-7, 3), at + Vector2(-4, -2), at + Vector2(-2, -4),
+	]), color)

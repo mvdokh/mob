@@ -9,8 +9,8 @@ func _status() -> String:
 	return ""
 
 
-func _label_height() -> float:
-	return 6.8 if built else 3.4  # Clears the number of whoever is up there.
+func perched_count() -> int:
+	return crew.filter(func(w: Worker) -> bool: return w.perched).size()
 
 
 func arrive(worker: Worker) -> void:
@@ -31,3 +31,4 @@ func _model(parent: Node3D) -> void:
 		for side: float in [-1.1, 1.1]:
 			Shapes.box(parent, Vector3(2.3, 0.12, 0.08), Vector3(0, PLATFORM + 0.7, side), wood)
 			Shapes.box(parent, Vector3(0.08, 0.12, 2.3), Vector3(side, PLATFORM + 0.7, 0), wood)
+		Torch.post(parent, Vector3(1.1, PLATFORM, 1.1), 1.5)

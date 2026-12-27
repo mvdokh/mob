@@ -11,12 +11,17 @@ const PICK_WIDTH := 0.5               ## Up close, you have to be about this nea
 const ORDER_RANGE := 60.0
 const MAX_UPWARD_AIM := deg_to_rad(12.0)
 const WORLD_LAYER := World.LAYER | World.PROP_LAYER
+const FIRE_RANGE := 220.0
+const FIRE_ANGLE := deg_to_rad(3.0)   ## How far off a distant fire's marker you can be.
+const MARKER_ANGLE := deg_to_rad(1.6) ## This close to the guide's marker, it wins over whatever is in front.
+const ORDER_COLOR := Color(0.35, 0.90, 0.85)
 
 @export var camera: Camera3D
 @export var squad: Squad
 @export var world: World
 @export var site: Site
 @export var marker: Node3D
+@export var guide: Guide
 
 var hovered: Worker
 var aimed_raider: Raider
@@ -25,6 +30,10 @@ var aim_point := Vector3.ZERO
 var aim_valid := false
 
 @onready var player: Player = get_parent()
+
+
+func _ready() -> void:
+	refused.connect(func(_text: String) -> void: Sounds.play("no", Vector3.INF, -4.0))
 
 
 func _physics_process(_delta: float) -> void:
@@ -40,57 +49,89 @@ func _physics_process(_delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("select_aimed"):
-		if hovered and not player.raider_in_reach():
+		var fire := player.cold_fire_in_reach()
+		if hovered and not player.target_in_reach():
 			squad.toggle(hovered)
+		elif fire and not player.target_in_reach():
+			if not fire.light():
+				refused.emit("Need %d" % fire.price())
 		else:
 			player.swing()
 	elif event.is_action_pressed("select_all"):
 		squad.toggle_mob()
-	elif event.is_action_pressed("order_go"):
-		if _has_selection():
-			if aimed_raider:
-				squad.order_attack(aimed_raider)
-			elif aim_station:
-				squad.order_station(aim_station)
-			elif aim_valid:
-				squad.order_go(aim_point)
 	elif event.is_action_pressed("select_armed"):
-		squad.select_armed()
-	elif event.is_action_pressed("interact"):
-		if can_call_settler():
-			call_settler()
+		squad.toggle_fighters()
+	elif event.is_action_pressed("order_go"):
+		_give_order()
+	elif event.is_action_pressed("interact", true):  # Hold the key to add several.
+		add_person(event.is_echo())
 	elif event.is_action_pressed("order_follow"):
 		if _has_selection():
 			squad.order_follow()
+			_confirm()
 	elif event.is_action_pressed("order_hold"):
 		if _has_selection():
-			squad.order_hold()
-	else:
-		for w in squad.workers:
-			if event.is_action_pressed("select_%d" % w.number):
-				squad.toggle(w)
+			squad.order_free()
+			_confirm()
 
 
-## You have to be near the beacon and looking at it.
-func can_call_settler() -> bool:
-	return aim_station == site.beacon and camera.global_position.distance_to(site.beacon.global_position) < Beacon.CALL_RANGE
+## Sends the people you picked. With nobody picked, the right ones go by themselves:
+## fighters to a fight, and one free person to a job.
+func _give_order() -> void:
+	var who := squad.selection()
+	var red := aim_station as Outpost
+	var prey: Node3D = aimed_raider if aimed_raider else red if red and red.red else null
+	if prey:
+		if who.is_empty():
+			who = squad.fighters()
+		if who.is_empty():
+			refused.emit("No fighters yet")
+		else:
+			squad.order_attack(prey, who)
+			_confirm()
+	elif aim_station:
+		if not aim_station.is_affordable():
+			refused.emit("Need %d" % aim_station.price())
+			return
+		if who.is_empty():
+			if aim_station.free_slots() <= 0:
+				refused.emit("Full" if aim_station.built else "Someone's coming")
+				return
+			var volunteer := squad.volunteer(aim_station)
+			if not volunteer:
+				refused.emit("Nobody free")
+				return
+			who.append(volunteer)
+		squad.order_station(aim_station, who)
+		_confirm()
+	elif aim_valid and _has_selection():
+		squad.order_go(aim_point)
+		_confirm()
 
 
-func call_settler() -> void:
+## Someone new walks out from your fire, and finds something to do.
+func add_person(quiet := false) -> void:
 	if squad.workers.size() >= site.room():
-		refused.emit("No room")
+		if not quiet:
+			refused.emit("Full: take another fire" if site.room() < Squad.MAX_PEOPLE else "Full")
 	elif not site.spend(Beacon.SETTLER_COST):
-		refused.emit("Need %d" % Beacon.SETTLER_COST)
+		if not quiet:
+			refused.emit("Need %d" % Beacon.SETTLER_COST)
 	else:
-		var toward_you := camera.global_position - site.beacon.global_position
-		toward_you.y = 0
-		var worker := squad.settle(site.beacon.global_position + toward_you.normalized() * 3.0)
+		var angle := randf() * TAU
+		var worker := squad.settle(site.beacon.global_position + Vector3(sin(angle), 0, cos(angle)) * 3.0)
 		worker.face(camera.global_position)
+		worker.acknowledge()
+		Sounds.play("join", Vector3.INF, -4.0)
+
+
+func _confirm() -> void:
+	Sounds.play("yes", Vector3.INF, -8.0)
 
 
 func _has_selection() -> bool:
 	if squad.selection().is_empty():
-		refused.emit("Nobody selected")
+		refused.emit("Press Q first")
 		return false
 	return true
 
@@ -136,15 +177,37 @@ func _update_aim() -> void:
 	_aim_at_station(null)
 	aim_valid = asin(clampf(forward.y, -1, 1)) < MAX_UPWARD_AIM
 	var hit := _ray(from, from + forward * ORDER_RANGE, WORLD_LAYER | Station.PICK_LAYER)
-	if hit and hit.collider.get_parent() is Station:
+	var on_marker := guide.fire and forward.angle_to(guide.fire.mark_point() - from) < MARKER_ANGLE
+	if hit and hit.collider.get_parent() is Station and not on_marker:
 		_aim_at_station(hit.collider.get_parent())
 		aim_valid = true  # Looking up at a tower still counts.
 		aim_point = aim_station.global_position
+		return
+	var fire := _pick_fire(from, forward)
+	if fire:
+		_aim_at_station(fire)
+		aim_valid = true
+		aim_point = fire.global_position
 		return
 	if not aim_valid:
 		return
 	var point: Vector3 = hit.position if hit else from + forward * ORDER_RANGE
 	aim_point = world.walkable_point(point)
+
+
+## The far-off fire you're pointing at. The guide's marker always counts, even with a hill
+## in the way. For others you need to know about them and see the banner.
+func _pick_fire(from: Vector3, forward: Vector3) -> Outpost:
+	var best: Outpost = null
+	var best_angle := FIRE_ANGLE
+	for fire: Outpost in site.outposts + [site.stronghold]:
+		if not fire.known or from.distance_to(fire.global_position) > FIRE_RANGE and fire != guide.fire:
+			continue
+		var angle := forward.angle_to(fire.mark_point() - from)
+		if angle < best_angle and (fire == guide.fire or _ray(from, fire.global_position + Vector3.UP * 7.5).is_empty()):
+			best = fire
+			best_angle = angle
+	return best
 
 
 func _aim_at_station(station: Station) -> void:

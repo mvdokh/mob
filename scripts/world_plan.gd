@@ -16,10 +16,13 @@ const MAX_GRADE := 0.58            ## The same between two grid points, for quic
 const SHORE := 0.4                 ## Ground must be this far above the sea to walk on.
 const HOME_FLAT := 21.0
 const HOME_BLEND := 16.0
-const OUTPOSTS := 10
+const OUTPOSTS := 11               ## Including the one the rival takes as its home.
 const OUTPOST_SPACING := 58.0
 const CAMP_DISTANCE := 85.0
 const CAMP_SECTORS := 8
+const RIVAL_DISTANCE := 115.0      ## The rival lives at least this far away,
+const RIVAL_WALK := 230.0          ## and as close as possible to this far on foot.
+const HUTS := 8
 const MAX_ATTEMPTS := 30
 
 var land_seed := 0
@@ -33,6 +36,8 @@ var roads := PackedByteArray()
 var steps := PackedInt32Array()    ## Grid steps on foot from home, or -1 if unreachable.
 var stations: Array[Dictionary] = []   ## kind, name, at, built
 var outposts: Array[Dictionary] = []   ## at, biome
+var rival := Vector3.ZERO              ## Where the red camp is.
+var huts: Array[Vector3] = []          ## Room for your village to grow.
 var camps: Array[Vector3] = []         ## Where raids can gather: one per open side of home.
 var trees := PackedVector3Array()
 var rocks := PackedVector3Array()
@@ -80,6 +85,7 @@ static func flat() -> WorldPlan:
 	for i in CAMP_SECTORS:
 		var angle := TAU * i / CAMP_SECTORS
 		plan.camps.append(Vector3(sin(angle), 0, cos(angle)) * 50.0)
+	plan.rival = Vector3(-48, 0, 46)
 	return plan
 
 
@@ -91,6 +97,8 @@ func problems() -> PackedStringArray:
 		return found
 	if camps.size() < 3:
 		found.append("only %d open sides" % camps.size())
+	if rival == Vector3.ZERO:
+		found.append("nowhere for a rival")
 	if outposts.size() < 6:
 		found.append("only %d sites" % outposts.size())
 	for biome: int in [Biome.PLAINS, Biome.FOREST]:
@@ -124,6 +132,12 @@ func biome_at(x: float, z: float) -> Biome:
 	return biomes[_nearest(x, z)] as Biome
 
 
+## True if you can walk home from there without a long way round.
+func is_direct(at: Vector3) -> bool:
+	var i := _nearest(at.x, at.z)
+	return steps[i] > 0 and steps[i] < maxf(absf(at.x), absf(at.z)) / CELL * 1.3 + 2.0
+
+
 func road_at(x: float, z: float) -> bool:
 	return roads[_nearest(x, z)] == 1
 
@@ -155,6 +169,8 @@ func _build(noise_seed: int) -> void:
 	_place_outposts()
 	_walk_from_home()  # Leveling the sites can open or close routes.
 	outposts = outposts.filter(func(o: Dictionary) -> bool: return steps[_nearest(o.at.x, o.at.z)] > 0)
+	if rival and steps[_nearest(rival.x, rival.z)] <= 0:
+		rival = Vector3.ZERO
 	_find_camps()
 	_lay_roads()
 	_lay_out_home()
@@ -261,9 +277,26 @@ func _place_outposts() -> void:
 		_place_first(candidates, biome, 150.0)
 	while outposts.size() < OUTPOSTS and _place_first(candidates, -1, INF):
 		pass
+	_place_rival()
 	for o in outposts:
 		_flatten(o.at, 6.0, 9.0)
 		_paint(o.at, 8.0, o.biome)
+
+
+## The rival settles far enough away to leave you alone at first, but not so far that
+## marching there takes minutes.
+func _place_rival() -> void:
+	var best := {}
+	var closest := INF
+	for o in outposts:
+		var off := absf(steps[_nearest(o.at.x, o.at.z)] * CELL - RIVAL_WALK)
+		if off < closest and _flat_length(o.at) > RIVAL_DISTANCE:
+			best = o
+			closest = off
+	if best:
+		outposts.erase(best)
+		rival = best.at
+		_flatten(rival, 11.0, 12.0)
 
 
 func _place_first(candidates: Array[int], biome: int, max_distance: float) -> bool:
@@ -298,7 +331,7 @@ func _find_camps() -> void:
 				var direct := maxf(absf(at.x), absf(at.z)) / CELL
 				if steps[i] < 0 or steps[i] > direct * 1.2 + 1.0 or _relief(at, 5.0) > 2.5:
 					continue
-				if outposts.any(func(o: Dictionary) -> bool: return _flat_length(o.at - at) < 16.0):
+				if outposts.any(func(o: Dictionary) -> bool: return _flat_length(o.at - at) < 16.0) or _flat_length(rival - at) < 22.0:
 					continue
 				var score := absf(radius - CAMP_DISTANCE) + absf(turn) * 30.0
 				if score < best_score:
@@ -323,6 +356,7 @@ func _lay_roads() -> void:
 			var weight := 1.0 + _relief(point(i), CELL) * 1.5
 			grid.set_point_weight_scale(id, weight + (2.0 if biomes[i] == Biome.MARSH else 0.0))
 	var near_first := outposts.duplicate()
+	near_first.append({"at": rival})
 	near_first.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return _flat_length(a.at) < _flat_length(b.at))
 	for o in near_first:
 		for id in grid.get_id_path(_grid_id(o.at), _grid_id(Vector3.ZERO), true):
@@ -347,6 +381,14 @@ func _lay_out_home() -> void:
 	_place_near_home("farm", "Farm2", false, 4.2, 9.0, 15.0, taken)
 	if home_biome() == Biome.PLAINS:
 		_place_near_home("farm", "Farm3", false, 4.2, 9.0, 16.0, taken)
+	for i in 400:
+		if huts.size() == HUTS:
+			break
+		var angle := _rng.randf() * TAU
+		var at := Vector2(sin(angle), cos(angle)) * _rng.randf_range(11.0, 20.0)
+		if taken.all(func(t: Vector3) -> bool: return Vector2(t.x, t.y).distance_to(at) > t.z + 2.4):
+			huts.append(Vector3(at.x, 0, at.y))
+			taken.append(Vector3(at.x, at.y, 2.0))
 
 
 func _place_near_home(kind: String, station_name: String, built: bool, radius: float, near: float, far: float, taken: Array[Vector3]) -> void:
@@ -380,7 +422,7 @@ func _scatter() -> void:
 			if _is_narrow(i):
 				continue
 			var at := Vector3(x, height_at(x, z), z)
-			if _is_near(outposts.map(func(o: Dictionary) -> Vector3: return o.at), at, 9.0) or _is_near(camps, at, 6.0):
+			if _is_near(outposts.map(func(o: Dictionary) -> Vector3: return o.at), at, 9.0) or _is_near(camps, at, 6.0) or _is_near([rival], at, 14.0):
 				continue
 			if roll < TREE_CHANCE[biomes[i]]:
 				trees.append(at)

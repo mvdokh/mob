@@ -15,6 +15,8 @@ const STUCK_TIME := 0.7
 const SQUEEZE_TIME := 1.0
 const RECOVER_AFTER := 6.0        ## Seconds without being hit before wounds start to heal.
 const RECOVER_INTERVAL := 3.0
+const LIE_TIME := 5.0             ## How long the fallen lie there before they sink into the ground.
+const THINK_INTERVAL := 0.1       ## Picking a target every frame would be wasted on a big crowd.
 
 var max_health := 6
 var health := 6
@@ -29,24 +31,22 @@ var _slow_time := 0.0
 var _squeeze_time := 0.0          ## While positive, walks straight past others instead of around.
 var _cooldown := 0.0
 var _unhurt_time := 0.0
+var _think_wait := randf() * THINK_INTERVAL
 var _action: Tween
 var _flash: Tween
-var _material := StandardMaterial3D.new()
+var _material: StandardMaterial3D
+var _heading := 0.0               ## Which way the body is turning to.
 
 @onready var _agent: NavigationAgent3D = $Agent
-@onready var _body: Node3D = $Body
+@onready var _body: Puppet = $Body
 @onready var _world: World = get_tree().get_first_node_in_group(&"world")
 
 
 func _ready() -> void:
 	floor_snap_length = 0.6  # Stay on the ground when walking downhill.
 	floor_max_angle = deg_to_rad(65)  # Routes already avoid steep ground, so don't stop on a steep edge.
-	_material.roughness = 1.0
-	_material.emission_enabled = true
+	_material = _body.tunic
 	_material.emission = Color(1, 0.25, 0.15)
-	_material.emission_energy_multiplier = 0.0
-	$Body/Torso.material_override = _material
-	$Body/Head.material_override = _material
 	_agent.velocity_computed.connect(_on_velocity_computed)
 
 
@@ -56,6 +56,11 @@ func _choose_foe() -> void:
 
 func _wanted_velocity(_delta: float) -> Vector3:
 	return Vector3.ZERO
+
+
+## What the body should look like it's doing.
+func _update_pose() -> void:
+	pass
 
 
 ## Seconds to heal one point.
@@ -76,7 +81,7 @@ func aim_center() -> Vector3:
 func face(point: Vector3) -> void:
 	var to := _flat(point - global_position)
 	if to.length() > 0.01:
-		_body.rotation.y = atan2(-to.x, -to.z)
+		_heading = atan2(-to.x, -to.z)
 
 
 func take_damage(amount: int) -> void:
@@ -84,6 +89,7 @@ func take_damage(amount: int) -> void:
 		return
 	health -= amount
 	_unhurt_time = 0.0
+	Sounds.play("hit", aim_center(), -2.0)
 	if _flash:
 		_flash.kill()
 	_material.emission_energy_multiplier = 1.0
@@ -108,12 +114,20 @@ func closest_in(group: StringName, center: Vector3, radius: float) -> Unit:
 
 
 func _physics_process(delta: float) -> void:
+	_body.rotation.y = lerp_angle(_body.rotation.y, _heading, 1.0 - exp(-11.0 * delta))
 	_cooldown = maxf(0.0, _cooldown - delta)
 	_unhurt_time += delta
 	if _unhurt_time > RECOVER_AFTER + _recover_interval() and health < max_health:
 		health += 1
 		_unhurt_time = RECOVER_AFTER
-	_choose_foe()
+	_think_wait -= delta
+	if not is_instance_valid(foe) or (foe is Unit and foe.dead):
+		foe = null
+		_think_wait = 0.0
+	if _think_wait <= 0.0:
+		_think_wait = THINK_INTERVAL
+		_choose_foe()
+		_update_pose()
 	var wanted := _wanted_velocity(delta)
 	_agent.avoidance_priority = 1.0 if _planted else 0.5
 	_squeeze_time -= delta
@@ -158,9 +172,8 @@ func _strike(target: Node3D) -> void:
 	if _cooldown > 0.0:
 		return
 	_cooldown = attack_interval * _haste()
-	_restart_action()
-	_action.tween_property(_body, "rotation:x", -0.5, 0.07)
-	_action.tween_property(_body, "rotation:x", 0.0, 0.16)
+	_body.strike()
+	Sounds.play("swing", aim_center(), -8.0, 4.0)
 	target.take_damage(damage)
 
 
@@ -172,10 +185,11 @@ func _on_velocity_computed(safe_velocity: Vector3) -> void:
 	var flat := _flat(velocity).move_toward(wanted, ACCELERATION * delta)
 	velocity = Vector3(flat.x, 0.0 if is_on_floor() else velocity.y - GRAVITY * delta, flat.z)
 	move_and_slide()
+	_body.speed = flat.length()
 	if global_position.y < _world.plan.sea_level - 1.0:  # Pushed off a sea cliff.
 		global_position = _world.walkable_point(global_position)
 	if flat.length() > 0.8:
-		_body.rotation.y = lerp_angle(_body.rotation.y, atan2(-flat.x, -flat.z), minf(1.0, 12.0 * delta))
+		_heading = atan2(-flat.x, -flat.z)
 
 
 func _die() -> void:
@@ -188,9 +202,9 @@ func _die() -> void:
 	_agent.avoidance_enabled = false
 	died.emit(self)
 	_restart_action()
-	_action.tween_property(_body, "rotation:x", PI / 2, 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	_action.tween_interval(1.2)
-	_action.tween_property(_body, "scale", Vector3.ONE * 0.01, 0.3)
+	_body.collapse()
+	_action.tween_interval(LIE_TIME)
+	_action.tween_property(_body, "position:y", -0.6, 1.5)
 	_action.tween_callback(queue_free)
 
 

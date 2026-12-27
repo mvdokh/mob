@@ -1,6 +1,6 @@
 class_name Stock
 extends Control
-## Top left: supplies, and how many people you have room for.
+## Top left: supplies, and how many people you have out of how many you can house.
 
 var site: Site
 var squad: Squad

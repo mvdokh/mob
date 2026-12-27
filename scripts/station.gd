@@ -2,7 +2,7 @@ class_name Station
 extends Node3D
 ## A place you can send people to. Where you put someone decides what they do, so
 ## there are no menus: farm at a farm, shoot from a tower, take a spear at the armory.
-## An unbuilt station is a plot: whoever arrives pays the cost and builds it.
+## An unbuilt station is a plot. Sending someone pays for it, and they build it.
 
 const PICK_LAYER := 8
 const SOLID_LAYER := 16
@@ -20,8 +20,8 @@ var crew: Array[Worker] = []        ## Everyone assigned here, including people 
 var highlighted := false            ## You're pointing at it.
 
 var _paid := false
+var _refund := 0
 var _progress := 0.0
-var _label := Label3D.new()
 var _outline := Node3D.new()
 
 @onready var site: Site = get_parent()
@@ -29,14 +29,6 @@ var _outline := Node3D.new()
 
 func _ready() -> void:
 	Shapes.body(self, size, PICK_LAYER)
-	_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_label.fixed_size = true
-	_label.pixel_size = 0.0009
-	_label.font_size = 30
-	_label.outline_size = 12
-	_label.position.y = _label_height()
-	_label.no_depth_test = true
-	add_child(_label)
 	_add_outline()
 	_rebuild_look()
 
@@ -52,6 +44,11 @@ func _work(_present: Array[Worker], _delta: float) -> void:
 	pass
 
 
+## What someone working here looks like they're doing, once it's built.
+func _act() -> Puppet.Act:
+	return Puppet.Act.NONE
+
+
 ## Where the nth crew member stands.
 func _spot(_index: int) -> Vector3:
 	return entry_point()
@@ -62,11 +59,20 @@ func _status() -> String:
 	return "%d/%d" % [present().size(), slots]
 
 
+## Other solid things that belong to it, which people have to walk around.
+func blockers() -> Array[Vector3]:
+	return []
+
+
 # --- Shared behavior ---
 
-## True if `worker` can't start until there are more supplies.
-func is_waiting(_worker: Worker) -> bool:
-	return not built and not _paid
+func act() -> Puppet.Act:
+	return _act() if built else Puppet.Act.HAMMER
+
+
+## Whether sending someone is possible: it's built, paid for, or you can pay for it now.
+func is_affordable() -> bool:
+	return built or _paid or site.supplies >= price()
 
 
 ## What building costs right now. Wood nearby makes it cheaper.
@@ -78,8 +84,9 @@ func _finished() -> void:
 	pass
 
 
-func _label_height() -> float:
-	return maxf(size.y + 0.9, 3.4)
+## Whether it takes up space.
+func _is_standing() -> bool:
+	return solid and built
 
 
 func accepts(worker: Worker) -> bool:
@@ -94,14 +101,23 @@ func present() -> Array[Worker]:
 	return crew.filter(func(w: Worker) -> bool: return w.order == Worker.Order.WORK)
 
 
+## Check is_affordable() first.
 func assign(worker: Worker) -> void:
+	if not built and not _paid:
+		_paid = site.spend(price())
+		_refund = price()
 	var spot := _spot(crew.size())
 	worker.go_to(spot, self)
 	crew.append(worker)
 
 
+## If nobody is left to build it, you get your supplies back.
 func release(worker: Worker) -> void:
 	crew.erase(worker)
+	if crew.is_empty() and _paid and not built:
+		_paid = false
+		_progress = 0.0
+		site.earn(_refund)
 
 
 func arrive(_worker: Worker) -> void:
@@ -127,18 +143,12 @@ func _physics_process(delta: float) -> void:
 			_work(here, delta)
 		else:
 			_construct(here, delta)
-	_refresh_label()
-
-
-## Names only show while you point. Red means you can't afford it yet.
-func _refresh_label() -> void:
 	_outline.visible = highlighted
-	_label.visible = highlighted
-	if not highlighted:
-		return
-	_label.text = ("%s  %s" % [title, _status() if built else _build_status()]).replace("  \n", "\n").strip_edges()
-	var too_dear := not built and not _paid and site.supplies < price()
-	_label.modulate = Hud.TOO_DEAR if too_dear else Worker.ACCENT
+
+
+## What the screen says while you point at it.
+func label() -> String:
+	return ("%s  %s" % [title, _status() if built else _build_status()]).replace("  \n", "\n").strip_edges()
 
 
 func _add_outline() -> void:
@@ -155,22 +165,24 @@ func _add_outline() -> void:
 
 
 func _construct(here: Array[Worker], delta: float) -> void:
-	if not _paid:
-		_paid = site.spend(price())
-		return
 	_progress += delta * here.size() / BUILD_TIME
 	if _progress >= 1.0:
-		built = true
-		_finished()
-		_rebuild_look()
+		_complete()
 		for w in here:
 			arrive(w)
 
 
+func _complete() -> void:
+	built = true
+	_paid = false
+	_finished()
+	_rebuild_look()
+
+
 func _build_status() -> String:
 	if _paid:
-		return "%d%%" % roundi(_progress * 100)
-	return str(price())
+		return "someone's coming" if present().is_empty() else "%d%%" % roundi(_progress * 100)
+	return str(price()) if is_affordable() else "\nNeed %d, have %d" % [price(), site.supplies]
 
 
 func _rebuild_look() -> void:
@@ -182,6 +194,5 @@ func _rebuild_look() -> void:
 	model.name = "Model"
 	add_child(model)
 	_model(model)
-	_label.position.y = _label_height()
-	if solid and built:
+	if _is_standing():
 		Shapes.body(model, size, SOLID_LAYER)

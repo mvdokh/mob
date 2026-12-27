@@ -1,17 +1,19 @@
 class_name Squad
 extends Node3D
-## Owns the workers: who is selected, what they're told, and where each one stands.
+## Owns your people: who is selected, what you tell them, and where each one stands.
+## Orders go to whoever is selected unless you pass someone else.
 
-signal selection_changed
 signal roster_changed
 signal lost(worker: Worker)
 
 const SPACING := 1.7
 const FOLLOW_DISTANCE := 3.0
-const FOLLOW_COLUMNS := 3
-const MAX_PEOPLE := 9              ## One for each number key.
-const RALLY_RADIUS := 10.0     ## People this close to you fight faster.
-const REFORM_DISTANCE := 1.0  ## How far you walk before followers re-form behind you.
+const MAX_PEOPLE := 40
+const SPEAR_DAMAGE := 3
+const SHARP_DAMAGE := 4
+const RALLY_RADIUS := 12.0     ## People this close to you fight faster.
+const REFORM_DISTANCE := 1.0   ## How far you walk before followers re-form behind you.
+const WARMTH := 12.0           ## Wounds heal faster this close to your fire.
 
 @export var leader: Node3D
 @export var world: World
@@ -19,7 +21,6 @@ const REFORM_DISTANCE := 1.0  ## How far you walk before followers re-form behin
 @export var worker_scene: PackedScene
 
 var workers: Array[Worker] = []
-
 var _anchor := Vector3.ZERO           ## Where you were when followers last formed up.
 var _heading := Vector3.FORWARD       ## The way you last walked, not the way you're looking.
 
@@ -32,18 +33,18 @@ func _ready() -> void:
 	_anchor = leader.global_position
 
 
+# --- Who ---
+
 func selection() -> Array[Worker]:
 	return workers.filter(func(w: Worker) -> bool: return w.selected)
 
 
-## Adds a new person at `point`, using the lowest free number.
+func fighters() -> Array[Worker]:
+	return workers.filter(func(w: Worker) -> bool: return w.armed)
+
+
 func settle(point: Vector3) -> Worker:
-	var taken := workers.map(func(w: Worker) -> int: return w.number)
-	var number := 1
-	while number in taken:
-		number += 1
 	var worker: Worker = worker_scene.instantiate()
-	worker.number = number
 	worker.position = world.walkable_point(point)
 	add_child(worker)
 	_enlist(worker)
@@ -52,83 +53,115 @@ func settle(point: Vector3) -> Worker:
 
 func toggle(worker: Worker) -> void:
 	worker.selected = not worker.selected
-	selection_changed.emit()
 
 
-func is_mob_selected() -> bool:
-	return not workers.is_empty() and selection().size() == workers.size()
-
-
-## The mob is everyone. Selects them all, or nobody if they already are.
+## The mob is everyone.
 func toggle_mob() -> void:
-	var select := not is_mob_selected()
+	_toggle_group(workers)
+
+
+func toggle_fighters() -> void:
+	_toggle_group(fighters())
+
+
+func is_selected(group: Array[Worker]) -> bool:
+	return not group.is_empty() and selection() == group
+
+
+## Selects exactly this group, or nobody if they already are.
+func _toggle_group(group: Array[Worker]) -> void:
+	var drop := is_selected(group)
 	for w in workers:
-		w.selected = select
-	selection_changed.emit()
+		w.selected = not drop and w in group
 
 
-## Selects exactly the people with spears.
-func select_armed() -> void:
+## The best person for a job when you haven't picked anyone: close by, and not busy with
+## something that matters more.
+func volunteer(station: Station) -> Worker:
+	var best: Worker = null
+	var best_score := INF
 	for w in workers:
-		w.selected = w.armed
-	selection_changed.emit()
+		if not station.accepts(w) or w.perched or (w.station and not w.station is Farm):
+			continue
+		var score := w.global_position.distance_to(station.global_position)
+		if w.station is Farm:
+			score += 25.0
+		if w.armed:
+			score += 1000.0  # Fighters, and people doing what you told them, only if there's nobody else.
+		if not w.auto:
+			score += 2000.0
+		if score < best_score:
+			best = w
+			best_score = score
+	return best
 
 
-## Puts the selected people to work at `station`. Anyone who doesn't fit, or carries a
-## spear, stands guard beside it instead.
-func order_station(station: Station) -> void:
-	var chosen := selection()
-	if chosen.is_empty():
-		return
+# --- Orders ---
+
+## Puts people to work at `station`. Anyone who doesn't fit stands guard beside it instead,
+## and so do fighters, who only light fires.
+func order_station(station: Station, who := selection()) -> void:
 	var guards: Array[Worker] = []
 	var free := station.free_slots()
-	chosen.sort_custom(func(a: Worker, b: Worker) -> bool:
+	who.sort_custom(func(a: Worker, b: Worker) -> bool:
+		if a.armed != b.armed:
+			return b.armed  # Let the fighters do the guarding.
 		return a.global_position.distance_squared_to(station.global_position) < b.global_position.distance_squared_to(station.global_position))
-	for w in chosen:
+	for w in who:
 		if w.station == station:
-			continue  # Already on it.
+			w.auto = false
 		elif station.accepts(w) and free > 0:
 			free -= 1
+			w.auto = false
 			station.assign(w)
+			w.acknowledge()
 		else:
 			guards.append(w)
 	if not guards.is_empty():
-		_send(guards, _ring_of_spots(station.global_position, guards.size(), station.radius() + 1.5))
+		_send(guards, spots_around(station.global_position, guards.size(), station.radius() + 1.5))
 
 
-func order_go(point: Vector3) -> void:
-	var chosen := selection()
-	if chosen.is_empty():
-		return
-	_send(chosen, _ring_of_spots(point, chosen.size()))
+func order_go(point: Vector3, who := selection()) -> void:
+	_send(who, spots_around(point, who.size()))
 
 
-func order_attack(raider: Unit) -> void:
-	for w in selection():
-		w.attack(raider)
+func order_attack(prey: Node3D, who := selection()) -> void:
+	for w in who:
+		w.auto = false
+		w.attack(prey)
+		w.acknowledge()
 
 
-func order_follow() -> void:
-	var chosen := selection()
-	if chosen.is_empty():
-		return
-	for w in chosen:
+func order_follow(who := selection()) -> void:
+	for w in who:
+		w.auto = false
 		w.follow()
+		w.acknowledge()
 	_gather_in_front()
 
 
-func order_hold() -> void:
-	var chosen := selection()
-	if chosen.is_empty():
-		return
-	for w in chosen:
-		w.hold()
+## Back to finding their own work.
+func order_free(who := selection()) -> void:
+	for w in who:
+		w.dismiss()
+		w.acknowledge()
 
+
+func _send(group: Array[Worker], spots: Array[Vector3]) -> void:
+	var assigned := match_nearest(group, spots)
+	for w: Worker in assigned:
+		w.auto = false
+		w.go_to(assigned[w])
+		w.acknowledge()
+
+
+# --- Keeping track ---
 
 func _enlist(worker: Worker) -> void:
+	worker.site = site
 	workers.append(worker)
-	workers.sort_custom(func(a: Worker, b: Worker) -> bool: return a.number < b.number)
 	worker.died.connect(_on_worker_died)
+	site.show_huts(workers.size())
 	roster_changed.emit()
 
 
@@ -138,17 +171,15 @@ func _on_worker_died(unit: Unit) -> void:
 	lost.emit(unit)
 
 
-func _send(group: Array[Worker], spots: Array[Vector3]) -> void:
-	var assigned := _match_nearest(group, spots)
-	for w: Worker in assigned:
-		w.go_to(assigned[w])
-
-
 func _physics_process(_delta: float) -> void:
 	var herbs := site.has_perk(WorldPlan.Biome.MARSH)
+	var spear := SHARP_DAMAGE if site.has_perk(WorldPlan.Biome.HIGHLANDS) else SPEAR_DAMAGE
+	var fire := site.beacon.global_position
 	for w in workers:
-		w.heals_fast = herbs
-		w.rallied = w.global_position.distance_to(leader.global_position) < RALLY_RADIUS
+		w.heals_fast = herbs or w.global_position.distance_squared_to(fire) < WARMTH * WARMTH
+		w.rallied = w.global_position.distance_squared_to(leader.global_position) < RALLY_RADIUS * RALLY_RADIUS
+		if w.armed:
+			w.damage = spear
 	var moved := leader.global_position - _anchor
 	moved.y = 0
 	if moved.length() >= REFORM_DISTANCE:
@@ -160,7 +191,9 @@ func _physics_process(_delta: float) -> void:
 ## Called while you stand still: followers come to you and stop on the side they came
 ## from, instead of running around behind you. Walking off re-forms them as usual.
 func _gather_in_front() -> void:
-	var followers := workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.FOLLOW)
+	var followers := _followers()
+	if followers.is_empty():
+		return
 	var center := Vector3.ZERO
 	for w: Worker in followers:
 		center += w.global_position / followers.size()
@@ -172,39 +205,54 @@ func _gather_in_front() -> void:
 	_form_up()
 
 
+func _followers() -> Array[Worker]:
+	return workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.FOLLOW)
+
+
 ## Lines followers up behind you, relative to where you're walking. Looking around
 ## doesn't move them, so you can stop, turn, and give them orders.
 func _form_up() -> void:
-	var followers := workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.FOLLOW)
+	var followers := _followers()
 	if followers.is_empty():
 		return
 	var right := _heading.cross(Vector3.UP)
+	var columns := 3 if followers.size() <= 9 else 6
 	var spots: Array[Vector3] = []
 	for i in followers.size():
 		@warning_ignore("integer_division")
-		var row := i / FOLLOW_COLUMNS
-		var in_row := mini(FOLLOW_COLUMNS, followers.size() - row * FOLLOW_COLUMNS)
-		var column := i % FOLLOW_COLUMNS - (in_row - 1) / 2.0
+		var row := i / columns
+		var in_row := mini(columns, followers.size() - row * columns)
+		var column := i % columns - (in_row - 1) / 2.0
 		var spot := _anchor - _heading * (FOLLOW_DISTANCE + row * SPACING) + right * column * SPACING
 		spots.append(world.walkable_point(spot))
-	var assigned := _match_nearest(followers, spots)
+	var assigned := match_nearest(followers, spots)
 	for w: Worker in assigned:
 		w.target = assigned[w]
 
 
-func _ring_of_spots(center: Vector3, count: int, min_radius := 0.0) -> Array[Vector3]:
-	if count == 1 and min_radius == 0.0:
-		return [world.walkable_point(center)]
+## One spot in the middle, one ring for a few people, and more rings inside it for a crowd.
+func spots_around(center: Vector3, count: int, min_radius := 0.0) -> Array[Vector3]:
 	var spots: Array[Vector3] = []
-	var radius := maxf(min_radius, SPACING / (2.0 * sin(PI / count)))
-	for i in count:
-		var angle := TAU * i / count
-		spots.append(world.walkable_point(center + Vector3(sin(angle), 0, cos(angle)) * radius))
+	if count == 1 and min_radius == 0.0:
+		spots.append(world.walkable_point(center))
+		return spots
+	var radius := min_radius
+	if min_radius == 0.0:
+		radius = SPACING / (2.0 * sin(PI / count)) if count <= 6 else SPACING
+	while spots.size() < count:
+		var fits := maxi(1, floori(TAU * radius / SPACING + 0.05))
+		var here := mini(fits, count - spots.size())
+		if min_radius == 0.0 and count <= 6:
+			here = count
+		for i in here:
+			var angle := TAU * i / here
+			spots.append(world.walkable_point(center + Vector3(sin(angle), 0, cos(angle)) * radius))
+		radius += SPACING
 	return spots
 
 
 ## Gives each spot to the closest unassigned worker, so paths rarely cross.
-func _match_nearest(group: Array[Worker], spots: Array[Vector3]) -> Dictionary[Worker, Vector3]:
+func match_nearest(group: Array[Worker], spots: Array[Vector3]) -> Dictionary[Worker, Vector3]:
 	var result: Dictionary[Worker, Vector3] = {}
 	var free := group.duplicate()
 	for spot in spots:
