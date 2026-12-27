@@ -8,11 +8,12 @@ signal captured
 
 const FIRE_HEALTH := 40
 const LIGHT_COST := 25
+const MORE_PER_FIRE := 12           ## Each fire you hold makes the next one dearer.
 const TRICKLE_TIME := 8.0
 const ALARM_TIME := 6.0
-const ROOM := 3                    ## How many people it houses.
+const ROOM := 4                    ## How many people it houses.
 const MARGIN := 3                  ## Bring this many more fighters than there are guards.
-const ENOUGH := 13                 ## This many can take on anything.
+const ENOUGH := 36                 ## This many can take on anything.
 const TITLES: Array[String] = ["Farmstead", "Lumber camp", "Quarry", "Herb garden"]
 const PERKS: Array[String] = ["2x supplies", "Cheap building", "Sharp spears", "Fast healing"]
 const BANNERS: Array[Color] = [
@@ -25,6 +26,8 @@ var biome := WorldPlan.Biome.PLAINS
 var known := false                 ## You've seen it, so it's on your compass.
 var red := false                   ## The rival holds it.
 var alarm := 0.0                   ## Seconds its guards stay alert after a hit.
+var room := ROOM
+var asleep := 0                    ## Guards who aren't really there, because nobody is around to see.
 var _trickle := 0.0
 
 
@@ -49,12 +52,20 @@ func mark_point() -> Vector3:
 	return global_position + Vector3.UP * 4.5
 
 
+func price() -> int:
+	return ceili((cost + MORE_PER_FIRE * site.lit_outposts().size()) * site.build_factor())
+
+
 func is_burning() -> bool:
 	return red or is_lit()
 
 
 func is_cold() -> bool:
 	return not is_burning()
+
+
+func _build_act() -> Puppet.Act:
+	return Puppet.Act.KNEEL
 
 
 ## Anyone can light a fire, with or without a spear.
@@ -78,9 +89,13 @@ func guards() -> Array[Raider]:
 	return here
 
 
+func guard_count() -> int:
+	return guards().size() + asleep
+
+
 ## How many fighters it takes to beat the guards of a red fire.
 func fighters_needed() -> int:
-	return mini(guards().size() + MARGIN, ENOUGH)
+	return mini(guard_count() + MARGIN, ENOUGH)
 
 
 func take_damage(amount: int) -> void:
@@ -106,13 +121,22 @@ func turn_red() -> void:
 func _change_hands() -> void:
 	red = false
 	built = true
+	asleep = 0
 	_reset()
 	known = true
 	captured.emit()
 
 
+## Its camp was beaten, so nobody keeps it burning.
+func go_out() -> void:
+	known = true
+	_go_dark()
+
+
 ## Back to a cold plot. Whoever was tending it is free again, and it can be relit.
 func _go_dark() -> void:
+	red = false
+	asleep = 0
 	built = false
 	_reset()
 
@@ -141,10 +165,10 @@ func _is_standing() -> bool:
 
 func _build_status() -> String:
 	if red:
-		return "%d guards\nBring %d fighters" % [guards().size(), fighters_needed()]
+		return "%d guards\nBring %d fighters" % [guard_count(), fighters_needed()]
 	if _paid or not is_affordable():
 		return super()
-	return super() + "\n+%d people, %s" % [ROOM, PERKS[biome].to_lower()]
+	return super() + "\n+%d people, %s" % [room, PERKS[biome].to_lower()]
 
 
 func _status() -> String:

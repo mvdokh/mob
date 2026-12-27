@@ -14,9 +14,11 @@ func _draw() -> void:
 	draw_circle(c, 3.0, Color(0, 0, 0, 0.5))
 	draw_circle(c, 2.0, Color.WHITE)
 	var fire := commander.aim_station as Outpost
-	if commander.aimed_raider or commander.player.target_in_reach() or (fire and fire.red):
+	if commander.aimed_pickup:
+		draw_arc(c, 12.0, 0, TAU, 32, Worker.ACCENT, 2.5, true)
+	elif commander.aimed_raider or commander.player.target_in_reach() or commander.player.raider_in_sight() or (fire and fire.red):
 		draw_arc(c, 12.0, 0, TAU, 32, Guide.HOT, 2.5, true)
-	elif fire:
+	elif fire or commander.aim_station is Building:
 		draw_arc(c, 12.0, 0, TAU, 32, Commander.ORDER_COLOR, 2.5, true)
 	elif commander.hovered:
 		draw_arc(c, 12.0, 0, TAU, 32, Worker.ACCENT, 2.0, true)

@@ -2,8 +2,9 @@ class_name Foreman
 extends Node
 ## Keeps everyone busy who isn't following one of your orders. The unarmed run from
 ## danger, mend your fire, build, farm and fetch wood. Half of your people take up spears,
-## stand where the next attack is headed, and pull back to the fire when badly hurt.
-## It only spends supplies you couldn't use for a new person or a new fire.
+## stand where the next attack is headed, come to your side when you fight, and pull back
+## to the fire when badly hurt. They search old houses for whatever everyone can use.
+## When supplies pile up, the village calls new people and lights nearby fires by itself.
 
 const INTERVAL := 0.5
 const FIGHTER_SHARE := 0.5
@@ -15,13 +16,25 @@ const DEFEND_RANGE := 230.0        ## How far from home fighters go to save a fi
 const PEOPLE_PER_TOWER := 8
 const GUARD_DISTANCE := 8.0
 const PATROL_DISTANCE := 10.0
+const SEARCH_RANGE := 130.0        ## How far from your fires people go to search a house.
+const QUIET := 40.0                ## They stay this far from raiders and red fires when they do.
+const SEARCHERS := 2
+const SPARE := 15                  ## Supplies beyond a price before the village spends them itself.
+const GROW_TIME := 6.0             ## Between new people it calls. You can always be faster.
+const LIGHT_PEOPLE := 14           ## The village lights fires by itself from this size on,
+const LIGHT_RANGE := 150.0         ## up to this far from one you have.
+const BACKUP_RANGE := 40.0         ## Free fighters this close come to help you.
+const BACKUP_REACH := 26.0         ## They go for raiders this close to you.
 
 @export var squad: Squad
 @export var site: Site
 @export var raids: Raids
 @export var world: World
+@export var guide: Guide
+@export var you: Player
 
 var enabled := true
+var _grow := GROW_TIME
 var _clock := 0.0
 var _now := 0.0
 
@@ -35,10 +48,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_clock = INTERVAL
 	var raiders := get_tree().get_nodes_in_group(&"raiders")
+	_hand_out_rifles()
 	_defend(raiders)
+	_back_you_up(raiders)
 	if not _last_stand(raiders):
 		_flee(raiders)
 		_share_out_work(raiders)
+		_grow_village()
 
 
 # --- Staying alive ---
@@ -136,6 +152,29 @@ func _defend(raiders: Array[Node]) -> void:
 				w.go_to(assigned[w])
 
 
+## Whoever isn't busy comes to help when you're in a fight.
+func _back_you_up(raiders: Array[Node]) -> void:
+	if not you.is_fighting():
+		return
+	var foe := _nearest(raiders, you.global_position, BACKUP_REACH)
+	if not foe:
+		return
+	for w in squad.workers:
+		if w.auto and w.armed and not w.perched and not w.foe and w.order != Worker.Order.ATTACK and w.gait != Worker.Gait.FLEE \
+				and w.health > BADLY_HURT and w.global_position.distance_to(you.global_position) < BACKUP_RANGE:
+			w.attack(foe)
+
+
+## Found rifles go to whoever has a spear and is close to home.
+func _hand_out_rifles() -> void:
+	if site.rifles <= 0:
+		return
+	for w in squad.fighters():
+		if site.rifles > 0 and not w.has_rifle and not w.perched and w.global_position.distance_to(site.beacon.global_position) < 40.0:
+			site.rifles -= 1
+			w.take_rifle()
+
+
 func _threatened_spots(raiders: Array[Node]) -> Array[Vector3]:
 	var spots: Array[Vector3] = []
 	if raids.phase == Raids.Phase.GATHERING:
@@ -214,6 +253,8 @@ func _share_out_work(raiders: Array[Node]) -> void:
 			_assign(farm, false)
 			break
 
+	_send_searchers(raiders)
+
 	for w in _hands(false):
 		if w.order == Worker.Order.GATHER or w.station:
 			continue
@@ -224,10 +265,48 @@ func _share_out_work(raiders: Array[Node]) -> void:
 			_stroll(w, 5.0)
 
 
+## A couple of people look through the nearest houses for things everyone can use.
+func _send_searchers(raiders: Array[Node]) -> void:
+	if raids.phase == Raids.Phase.FIGHT or squad.workers.size() < 8:
+		return
+	var out := site.buildings.filter(func(b: Building) -> bool: return not b.crew.is_empty()).size()
+	if out >= SEARCHERS:
+		return
+	var best: Building = null
+	for house in site.buildings:
+		var distance := house.global_position.length()
+		if not house.has_goods() or not house.crew.is_empty() or site.from_yours(house.global_position) > SEARCH_RANGE or best and best.global_position.length() < distance:
+			continue
+		if not site.nearest_red_fire(house.global_position, QUIET) and not _nearest(raiders, house.global_position, QUIET):
+			best = house
+	if best:
+		_assign(best, true)
+		best.known = true
+
+
+## Spends what you leave lying around: first on people, then on fires.
+func _grow_village() -> void:
+	_grow -= INTERVAL
+	if _grow > 0.0:
+		return
+	var people := squad.workers.size()
+	if people < site.room():
+		if site.supplies >= site.person_price() + SPARE:
+			squad.call_person()
+			_grow = GROW_TIME
+		return
+	if people < LIGHT_PEOPLE or raids.phase != Raids.Phase.CALM:
+		return
+	var fire := guide.next_cold_fire()
+	if fire and site.from_yours(fire.global_position) < LIGHT_RANGE and site.supplies >= fire.price() + SPARE:
+		_assign(fire, true)
+		_grow = GROW_TIME
+
+
 ## Supplies left alone, so that you can always afford your own next step.
 func _set_aside() -> int:
 	if squad.workers.size() < site.room():
-		return Beacon.SETTLER_COST
+		return site.person_price()
 	return Outpost.LIGHT_COST
 
 

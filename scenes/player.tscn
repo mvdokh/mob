@@ -21,7 +21,7 @@ shape = SubResource("shape")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.65, 0)
 current = true
 fov = 62.0
-far = 500.0
+far = 900.0
 
 [node name="Obstacle" type="NavigationObstacle3D" parent="."]
 radius = 0.7

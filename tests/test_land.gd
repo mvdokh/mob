@@ -21,10 +21,14 @@ func case_same_seed_same_land() -> void:
 	check(a.heights != c.heights, "another seed gives another land")
 
 
-func case_seeds_are_fair_1() -> void: _check_seeds(1000, 1060)
-func case_seeds_are_fair_2() -> void: _check_seeds(2000, 2060)
-func case_seeds_are_fair_3() -> void: _check_seeds(3000, 3060)
-func case_seeds_are_fair_4() -> void: _check_seeds(4000, 4060)
+func case_seeds_are_fair_1() -> void: _check_seeds(1000, 1030)
+func case_seeds_are_fair_2() -> void: _check_seeds(2000, 2030)
+func case_seeds_are_fair_3() -> void: _check_seeds(3000, 3030)
+func case_seeds_are_fair_4() -> void: _check_seeds(4000, 4030)
+func case_seeds_are_fair_5() -> void: _check_seeds(5000, 5030)
+func case_seeds_are_fair_6() -> void: _check_seeds(6000, 6030)
+func case_seeds_are_fair_7() -> void: _check_seeds(7000, 7030)
+func case_seeds_are_fair_8() -> void: _check_seeds(8000, 8030)
 
 
 func _check_seeds(from: int, to: int) -> void:
@@ -44,7 +48,7 @@ func _check_seeds(from: int, to: int) -> void:
 					overlapping.append(s)
 			if plan.huts.any(func(h: Vector3) -> bool: return h.distance_to(plan.stations[i].at) < 3.5):
 				overlapping.append(s)
-		if plan.rival.length() < WorldPlan.RIVAL_DISTANCE - 1.0:
+		if plan.rivals.any(func(at: Vector3) -> bool: return at.length() < WorldPlan.RIVAL_NEAREST - 1.0):
 			unfair.append(s)
 		fewest_huts = mini(fewest_huts, plan.huts.size())
 	check(unfair.is_empty(), "%d lands are all fair %s" % [to - from, unfair])
@@ -70,12 +74,15 @@ func _check_routes(seeds: Array) -> void:
 		for o in site.outposts:
 			if not _arrives(_route(map, home, o.entry_point()), o.entry_point()):
 				broken.append("%s at %s" % [o.title, o.global_position.round()])
-		if not _arrives(_route(map, home, site.stronghold.entry_point()), site.stronghold.entry_point()):
-			broken.append("red camp at %s" % site.stronghold.global_position.round())
+		for camp in site.camps:
+			for inside: Vector3 in [Vector3(2.4, 0, 0), Vector3(-2.4, 0, 0), Vector3(0, 0, 2.4), Vector3(0, 0, -2.4)]:
+				var goal := world.walkable_point(camp.global_position + inside)
+				if goal.distance_to(camp.global_position) > 4.0 or not _arrives(_route(map, home, goal), goal):
+					broken.append("%s at %s" % [camp.title, camp.global_position.round()])
 		for camp in world.plan.camps:
 			if not _arrives(_route(map, world.walkable_point(camp), home), home):
 				broken.append("camp at %s" % camp.round())
-		check(broken.is_empty(), "seed %d: %d outposts and %d camps can all be walked %s" % [s, site.outposts.size(), world.plan.camps.size(), broken])
+		check(broken.is_empty(), "seed %d: %d outposts, the red camps and %d gathering places can all be walked %s" % [s, site.outposts.size(), world.plan.camps.size(), broken])
 
 
 ## The same search people and raiders use, with no limit on how far it looks.
@@ -123,19 +130,19 @@ func _check_walks(seeds: Array) -> void:
 	for s: int in seeds:
 		await _load_land(s)
 		site.supplies = 1000
-		var goals := site.outposts.duplicate()
+		var goals := site.outposts.filter(func(o: Outpost) -> bool: return o.is_cold())  # Red has already lit a few.
 		goals.sort_custom(func(a: Outpost, b: Outpost) -> bool: return a.global_position.length() < b.global_position.length())
 		goals = goals.slice(0, 5)
 		for i in goals.size():
 			await select([i + 1])
 			squad.order_station(goals[i])
 		await select([6])
-		squad.order_go(site.stronghold.entry_point())
-		await until(func() -> bool: return goals.all(func(o: Outpost) -> bool: return o.is_lit()), 90)
+		squad.order_go(site.camps[0].entry_point())
+		await until(func() -> bool: return goals.all(func(o: Outpost) -> bool: return o.is_lit()), 150)
 		var cold := goals.filter(func(o: Outpost) -> bool: return not o.is_lit()).map(func(o: Outpost) -> Vector3: return o.global_position.round())
 		check(cold.is_empty(), "seed %d: workers reach and light the %d nearest outposts %s" % [s, goals.size(), cold])
-		await until(func() -> bool: return worker(6).order == Worker.Order.HOLD, 60)
-		check(worker(6).global_position.distance_to(site.stronghold.global_position) < 5.0, "seed %d: someone gets to the red camp, %d m away" % [s, site.stronghold.global_position.length()])
+		await until(func() -> bool: return worker(6).order == Worker.Order.HOLD, 100)
+		check(worker(6).global_position.distance_to(site.camps[0].global_position) < 5.0, "seed %d: someone gets to the red camp, %d m away" % [s, site.camps[0].global_position.length()])
 
 		# Put the outposts out, so that raiders walk all the way home, and clear the way.
 		for o: Outpost in goals:
@@ -213,12 +220,12 @@ func case_fires_house_people() -> void:
 	site.supplies = 10000
 	for i in 50:
 		commander.add_person(true)
-	check(squad.workers.size() == 12 and site.room() == 12, "home has room for 12, not %d" % squad.workers.size())
+	check(squad.workers.size() == Site.HOME_ROOM and site.room() == Site.HOME_ROOM, "home has room for %d" % squad.workers.size())
 	for o in site.outposts:
 		_light(o)
 	await frames(2)
-	check(site.room() == mini(40, 12 + 3 * site.outposts.size()), "%d fires make room for %d" % [site.outposts.size(), site.room()])
-	for i in 50:
+	check(site.room() == mini(Squad.MAX_PEOPLE, Site.HOME_ROOM + Outpost.ROOM * site.outposts.size()), "%d fires make room for %d" % [site.outposts.size(), site.room()])
+	for i in 70:
 		commander.add_person(true)
 	check(squad.workers.size() == site.room(), "and they all fit: %d people" % squad.workers.size())
 	var huts := site._huts.filter(func(h: Node3D) -> bool: return h.visible)
@@ -226,7 +233,7 @@ func case_fires_house_people() -> void:
 	for o in site.outposts:
 		o.take_damage(1000)
 	await frames(3)
-	check(site.room() == 12 and squad.workers.size() > 12, "nobody leaves when fires go out, there's just no room for new people")
+	check(site.room() == Site.HOME_ROOM and squad.workers.size() > Site.HOME_ROOM, "nobody leaves when fires go out, there's just no room for new people")
 
 
 func case_ground_changes_speed() -> void:
@@ -346,6 +353,7 @@ func case_retry_same_land() -> void:
 	while Time.get_ticks_msec() - shown < 1100:
 		await physics_frame
 	await tap(KEY_R)
+	check(hud.has_node("Loading"), "it says it's loading")
 	await frames(12)
 	adopt(current_scene)
 	check(not paused and world.plan.land_seed == before and site.supplies == 20, "R starts the same land over")

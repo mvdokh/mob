@@ -8,7 +8,7 @@ signal lost(worker: Worker)
 
 const SPACING := 1.7
 const FOLLOW_DISTANCE := 3.0
-const MAX_PEOPLE := 40
+const MAX_PEOPLE := 80
 const SPEAR_DAMAGE := 3
 const SHARP_DAMAGE := 4
 const RALLY_RADIUS := 12.0     ## People this close to you fight faster.
@@ -43,12 +43,30 @@ func fighters() -> Array[Worker]:
 	return workers.filter(func(w: Worker) -> bool: return w.armed)
 
 
-func settle(point: Vector3) -> Worker:
+func settle(point: Vector3, exact := false) -> Worker:
 	var worker: Worker = worker_scene.instantiate()
-	worker.position = world.walkable_point(point)
+	worker.position = point if exact else world.walkable_point(point)
 	add_child(worker)
 	_enlist(worker)
 	return worker
+
+
+## Nobody is left. Only for putting a saved game's people in their place.
+func empty_out() -> void:
+	for w in workers:
+		w.died.disconnect(_on_worker_died)
+		remove_child(w)
+		w.queue_free()
+	workers.clear()
+
+
+## Pays for someone new, who walks out from your fire. Null if there's no room or not
+## enough supplies.
+func call_person() -> Worker:
+	if workers.size() >= site.room() or not site.spend(site.person_price()):
+		return null
+	var angle := randf() * TAU
+	return settle(site.beacon.global_position + Vector3(sin(angle), 0, cos(angle)) * 3.0)
 
 
 func toggle(worker: Worker) -> void:
@@ -167,6 +185,8 @@ func _enlist(worker: Worker) -> void:
 
 func _on_worker_died(unit: Unit) -> void:
 	workers.erase(unit)
+	if unit.has_rifle:
+		site.rifles += 1  # Someone else can have it.
 	roster_changed.emit()
 	lost.emit(unit)
 

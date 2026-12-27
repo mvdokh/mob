@@ -123,11 +123,13 @@ func case_foreman_leaves_your_supplies() -> void:
 	site.supplies = 10000
 	for i in 20:
 		commander.add_person(true)
+	for house in site.buildings:
+		house.loot.clear()
 	for o in site.outposts.slice(0, 1):
 		o.turn_red()
 	site.supplies = 29
 	await frames(60 * 6)
-	check(squad.workers.size() == 12, "a village of 12 would like a tower")
+	check(squad.workers.size() == Site.HOME_ROOM, "a village of 20 would like a tower")
 	check(site.get_node("Tower1").crew.is_empty() and site.supplies >= 29, "but leaves you enough for your next fire")
 	site.supplies = 60
 	await until(func() -> bool: return site.get_node("Tower1").perched_count() == 1, 30)
@@ -201,6 +203,7 @@ func case_lighting_a_fire_yourself() -> void:
 	var cost := fire.price()
 	await click(MOUSE_BUTTON_LEFT)
 	check(fire.is_lit() and site.supplies == 40 - cost, "left click lights it for %d" % cost)
+	site.supplies = 40
 	var other := site.nearest_cold_fire(Vector3.ZERO)
 	squad.order_station(other, [worker(1)] as Array[Worker])
 	var left := site.supplies
@@ -212,8 +215,8 @@ func case_red_fires_say_what_they_need() -> void:
 	rival.enabled = true
 	await frames(10)
 	rival.enabled = false
-	var camp := site.stronghold
-	check(camp.label() == "Red camp  8 guards\nBring 11 fighters", camp.label().replace("\n", " / "))
+	var camp := site.camps[0]
+	check(camp.label() == "Red camp  %d guards\nBring %d fighters" % [Stronghold.GUARDS[0], Stronghold.GUARDS[0] + Outpost.MARGIN], camp.label().replace("\n", " / "))
 
 
 func case_guide_leads_to_a_win() -> void:
@@ -228,7 +231,11 @@ func case_guide_leads_to_a_win() -> void:
 		commander.add_person(true)
 	site.supplies = 4
 	guide.update()
-	check(guide.text.begins_with("Next fire: 4 of") and guide.keys == "", "home full, but broke: %s" % guide.text)
+	check(guide.text == "Go in and take what's inside" and guide.at != Vector3.INF, "home full, but broke: %s" % guide.text)
+	for house in site.buildings:
+		house.loot.clear()
+	guide.update()
+	check(guide.text.begins_with("Next fire: 4 of") and guide.keys == "", "nothing left to find: %s" % guide.text)
 	site.supplies = 60
 	guide.update()
 	check(guide.text == "Light this fire" and guide.fire.is_cold() and guide.fire.known, "home full: %s" % guide.text)
@@ -240,7 +247,7 @@ func case_guide_leads_to_a_win() -> void:
 	for w in squad.workers.duplicate():
 		if not w.armed and squad.fighters().size() < 6 and w.auto:
 			w.arm()
-	var red := site.nearest_cold_fire(site.stronghold.global_position)
+	var red := site.nearest_cold_fire(site.camps[0].global_position)
 	red.turn_red()
 	site.supplies = 0
 	guide.update()
@@ -249,10 +256,10 @@ func case_guide_leads_to_a_win() -> void:
 	guide.update()
 	check(guide.text == "Go with them", "on their way: %s" % guide.text)
 	squad.order_free(squad.fighters())
-	for i in 10:
-		squad.settle(Vector3(i, 0, 5)).arm()
+	while squad.fighters().size() < Stronghold.GUARDS[0] + Outpost.MARGIN:
+		squad.settle(Vector3(squad.workers.size() % 10, 0, 5)).arm()
 	guide.update()
-	check(guide.fire == site.stronghold, "sixteen fighters: %s" % guide.text)
+	check(guide.fire == site.camps[0], "%d fighters: %s" % [squad.fighters().size(), guide.text])
 	spawn_raider(world.walkable_point(Vector3(0, 0, -20)))
 	await frames(10)
 	guide.update()

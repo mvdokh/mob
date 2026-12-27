@@ -17,6 +17,9 @@ const SOAK_TIME := 18.0            ## Seconds of rain until puddles are full,
 const DRY_TIME := 70.0             ## and until they're gone again.
 const CLOUDS: Array[float] = [0.0, 0.7, 1.0, 0.45]  ## By kind of weather.
 const MOONLIGHT := Color(0.56, 0.68, 1.0)
+const AURORA_CHANCE := 0.6          ## Per night. The first one always has it.
+const STORM := 0.75                ## Lightning comes when it rains at least this hard.
+const FLASH_TIME := 0.55
 const DROPS := 2600
 const SPLASHES := 420
 
@@ -56,10 +59,18 @@ var _drops: MultiMeshInstance3D
 var _splashes: MultiMeshInstance3D
 var _sky: ShaderMaterial
 var _torch_clock := 0.0
+var _spark := RandomNumberGenerator.new()  ## For the sky's own surprises.
+var _aurora := 1.0
+var _had_night := false
+var _bolt_clock := 14.0
+var _flash := 0.0
+var _thunder_in := -1.0
+var _thunder_volume := 0.0
 
 
 func _ready() -> void:
 	_luck.seed = world.plan.land_seed
+	_spark.seed = world.plan.land_seed + 1
 	_sky = environment.environment.sky.sky_material
 	# The first day: a shower or some clouds, then a clear sunset. After that, anything goes.
 	_coming = [
@@ -70,6 +81,7 @@ func _ready() -> void:
 	_drops = _add_rain(preload("res://shaders/rain.gdshader"), Vector2(0.014, 0.75), DROPS)
 	_splashes = _add_rain(preload("res://shaders/splash.gdshader"), Vector2(0.10, 0.07), SPLASHES)
 	world.show_heights(_splashes.multimesh.mesh.material)
+	add_child(Flyers.new())
 	_next_spell()
 	_read_arguments()
 	_apply()
@@ -99,6 +111,27 @@ func jump(to: float, now: Kind) -> void:
 	_apply()
 
 
+const REMEMBERED: Array[StringName] = [&"hour", &"kind", &"clouds", &"rain", &"mist", &"wetness", &"_spell_left", &"_coming", &"_aurora", &"_had_night"]
+
+
+## For saved games.
+func remember() -> Dictionary:
+	var data := {luck = _luck.state, spark = _spark.state}
+	for what in REMEMBERED:
+		data[what] = mist if what == &"mist" else get(what)
+	return data
+
+
+func recall(data: Dictionary) -> void:
+	_luck.state = data.luck
+	_spark.state = data.spark
+	mist = data.mist
+	for what in REMEMBERED:
+		if what != &"mist":
+			set(what, data[what])
+	_apply()
+
+
 func _process(delta: float) -> void:
 	hour = fposmod(hour + delta / _hour_length(), 24.0)
 	_spell_left -= delta
@@ -113,8 +146,33 @@ func _process(delta: float) -> void:
 	if _torch_clock <= 0.0 and dark > 0.0 and camera:
 		_torch_clock = 0.3
 		Torch.share_light(get_tree(), camera.global_position)
+	_storm(delta)
+	if dark > 0.9:
+		_had_night = true
+	elif dark <= 0.0 and _had_night:  # Decide during the day, so it never pops in or out.
+		_had_night = false
+		_aurora = _spark.randf_range(0.6, 1.0) if _spark.randf() < AURORA_CHANCE else 0.0
 	wetness = move_toward(wetness, 1.0, delta / SOAK_TIME * rain) if rain > 0.1 else move_toward(wetness, 0.0, delta / DRY_TIME)
 	_apply()
+
+
+## Lightning now and then, and thunder a little later.
+func _storm(delta: float) -> void:
+	_flash = maxf(0.0, _flash - delta / FLASH_TIME)
+	if _thunder_in > 0.0:
+		_thunder_in -= delta
+		if _thunder_in <= 0.0:
+			Sounds.play("thunder", Vector3.INF, _thunder_volume)
+	if rain < STORM:
+		return
+	_bolt_clock -= delta
+	if _bolt_clock <= 0.0:
+		_bolt_clock = _spark.randf_range(9.0, 22.0)
+		var angle := _spark.randf() * TAU
+		_sky.set_shader_parameter("bolt", Vector3(sin(angle), _spark.randf(), cos(angle)))
+		_flash = 1.0
+		_thunder_in = _spark.randf_range(0.5, 3.2)
+		_thunder_volume = -2.0 - 3.0 * _thunder_in
 
 
 func _hour_length() -> float:
@@ -126,7 +184,7 @@ func _hour_length() -> float:
 func _next_spell() -> void:
 	if _coming.is_empty():
 		var is_misty := hour > 2.0 and hour < 8.0
-		var chances := PackedFloat32Array([0.45, 0.20, 0.30, 0.45 if is_misty else 0.12])
+		var chances := PackedFloat32Array([0.55, 0.25, 0.25, 0.16 if is_misty else 0.03])
 		chances[kind] = 0.0
 		_coming.append([_luck.rand_weighted(chances), _luck.randf_range(50.0, 90.0)])
 	var spell: Array = _coming.pop_front()
@@ -174,10 +232,13 @@ func _apply() -> void:
 	air.ambient_light_color = Color(0.36, 0.46, 0.74)
 	air.ambient_light_sky_contribution = lerpf(1.0, 0.45, night)
 	air.ambient_light_energy = lerpf(1.0, 0.75, night) + (0.15 + 0.30 * night) * clouds
+	var shimmer := _aurora * night * (1.0 - clouds) * (1.0 - mist) * (0.85 + 0.15 * sin(hour * 9.0))
+	air.ambient_light_color = air.ambient_light_color.lerp(Color(0.30, 0.68, 0.58), 0.45 * shimmer)
+	air.ambient_light_energy += 0.7 * _flash * _flash
 	air.glow_intensity = lerpf(0.5, 0.9, dark)
 	var haze := away.lerp(horizon, 0.35)
 	air.fog_light_color = haze
-	air.fog_density = 0.0028 + 0.0045 * rain + 0.0165 * mist
+	air.fog_density = 0.0011 + 0.0022 * rain + 0.0060 * mist
 	air.fog_sun_scatter = 0.15 * hidden * (1.0 - dark)
 
 	_sky.set_shader_parameter("zenith", zenith)
@@ -192,6 +253,10 @@ func _apply() -> void:
 	_sky.set_shader_parameter("night", night)
 	_sky.set_shader_parameter("overcast", clouds)
 	_sky.set_shader_parameter("mistiness", mist)
+	_sky.set_shader_parameter("aurora", shimmer)
+	_sky.set_shader_parameter("flash", _flash * lerpf(0.8, 0.5, dark))
+	# The sun comes out while the air is still full of rain.
+	_sky.set_shader_parameter("rainbow", 0.8 * smoothstep(0.15, 0.7, wetness) * (1.0 - clouds * 0.7) * (1.0 - rain) * smoothstep(1.0, 5.0, height) * (1.0 - mist))
 
 	RenderingServer.global_shader_parameter_set(&"daylight", Vector3(level.r, level.g, level.b))
 	RenderingServer.global_shader_parameter_set(&"dark", dark)

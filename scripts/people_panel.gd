@@ -22,7 +22,7 @@ func _draw() -> void:
 	var people := squad.workers.size()
 	var chosen := squad.selection()
 	var full := people >= site.room()
-	var can_add := not full and site.supplies >= Beacon.SETTLER_COST
+	var can_add := not full and site.supplies >= site.person_price()
 
 	var y := size.y - ROW.y
 	_draw_jobs(y)
@@ -40,7 +40,7 @@ func _draw() -> void:
 	Icons.person(self, Vector2(46, y + 18), Color.WHITE if can_add else DIM)
 	Icons.plus(self, Vector2(60, y + 13), Worker.ACCENT if can_add else DIM)
 	Icons.sack(self, Vector2(92, y + 18), Worker.ACCENT if can_add else DIM)
-	Icons.number(self, Vector2(108, y + 24), str(Beacon.SETTLER_COST), Color.WHITE if can_add else DIM, 17)
+	Icons.number(self, Vector2(108, y + 24), str(site.person_price()), Color.WHITE if can_add else DIM, 17)
 
 
 func _draw_key(y: float, key: String, selected: bool, active := true) -> void:

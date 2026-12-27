@@ -160,6 +160,23 @@ func send_to(station: Station) -> void:
 	await click(MOUSE_BUTTON_RIGHT)
 
 
+## A place on the route from home to `goal`, this many meters before the end.
+func on_the_way(goal: Vector3, meters: float) -> Vector3:
+	var query := NavigationPathQueryParameters3D.new()
+	var result := NavigationPathQueryResult3D.new()
+	query.map = world.get_world_3d().navigation_map
+	query.start_position = world.walkable_point(goal)
+	query.target_position = world.walkable_point(Vector3(0, 0, 6))
+	query.path_search_max_polygons = 0
+	NavigationServer3D.query_path(query, result)
+	for i in range(1, result.path.size()):
+		var gap := result.path[i].distance_to(result.path[i - 1])
+		if gap >= meters:
+			return world.walkable_point(result.path[i - 1].move_toward(result.path[i], meters))
+		meters -= gap
+	return result.path[-1]
+
+
 func spawn_raider(at: Vector3) -> Raider:
 	var raider: Raider = raids.raider_scene.instantiate()
 	raider.site = site

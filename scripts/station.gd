@@ -30,6 +30,7 @@ var _outline := Node3D.new()
 func _ready() -> void:
 	Shapes.body(self, size, PICK_LAYER)
 	_add_outline()
+	_outline.visible = false
 	_rebuild_look()
 
 
@@ -47,6 +48,10 @@ func _work(_present: Array[Worker], _delta: float) -> void:
 ## What someone working here looks like they're doing, once it's built.
 func _act() -> Puppet.Act:
 	return Puppet.Act.NONE
+
+
+func _build_act() -> Puppet.Act:
+	return Puppet.Act.HAMMER
 
 
 ## Where the nth crew member stands.
@@ -67,7 +72,7 @@ func blockers() -> Array[Vector3]:
 # --- Shared behavior ---
 
 func act() -> Puppet.Act:
-	return _act() if built else Puppet.Act.HAMMER
+	return _act() if built else _build_act()
 
 
 ## Whether sending someone is possible: it's built, paid for, or you can pay for it now.
@@ -109,6 +114,11 @@ func assign(worker: Worker) -> void:
 	var spot := _spot(crew.size())
 	worker.go_to(spot, self)
 	crew.append(worker)
+
+
+## Paid for, but not built yet.
+func refundable() -> int:
+	return _refund if _paid and not built else 0
 
 
 ## If nobody is left to build it, you get your supplies back.
@@ -165,11 +175,27 @@ func _add_outline() -> void:
 
 
 func _construct(here: Array[Worker], delta: float) -> void:
-	_progress += delta * here.size() / BUILD_TIME
+	_progress += delta * here.size() / BUILD_TIME * (2.0 if site.has_tools(Items.Kind.HAMMERS) else 1.0)
 	if _progress >= 1.0:
 		_complete()
 		for w in here:
 			arrive(w)
+
+
+## You swing the hammer yourself. False if you can't pay for it.
+func build_by_hand(share: float) -> bool:
+	if not _paid:
+		_refund = price()
+		if not site.spend(price()):
+			return false
+		_paid = true
+	_progress += share
+	if _progress >= 1.0:
+		var here := present()
+		_complete()
+		for w in here:
+			arrive(w)
+	return true
 
 
 func _complete() -> void:

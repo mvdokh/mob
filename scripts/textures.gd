@@ -42,6 +42,19 @@ static func needles() -> Texture2D:
 	return _shared("needles", _draw_needles)
 
 
+## A soft round cloud.
+static func puff() -> Texture2D:
+	return _shared("puff", func() -> Texture2D:
+		var texture := GradientTexture2D.new()
+		texture.gradient = Gradient.new()
+		texture.gradient.set_color(0, Color.WHITE)
+		texture.gradient.set_color(1, Color(1, 1, 1, 0))
+		texture.fill = GradientTexture2D.FILL_RADIAL
+		texture.fill_from = Vector2(0.5, 0.5)
+		texture.fill_to = Vector2(1.0, 0.5)
+		return texture)
+
+
 static func _shared(key: String, make: Callable) -> Texture2D:
 	if DisplayServer.get_name() == "headless":
 		return null

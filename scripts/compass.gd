@@ -6,6 +6,8 @@ extends Control
 const SPAN := deg_to_rad(150)      ## How much of the horizon the strip covers.
 const HOME_COLOR := Color(1.0, 0.55, 0.2)
 const RAID_COLOR := Color(1.0, 0.3, 0.25)
+const FIRE_RANGE := 260.0          ## Farther ones are on the map.
+const HOUSE_RANGE := 140.0
 
 @export var camera: Camera3D
 @export var site: Site
@@ -22,9 +24,14 @@ func _draw() -> void:
 
 	var marks: Array[Dictionary] = [{"at": site.beacon.global_position, "color": HOME_COLOR, "lit": true}]
 	for o in site.outposts:
-		if o.known:
+		if o.known and _is_within(o, FIRE_RANGE):
 			marks.append({"at": o.global_position, "color": Outpost.RED if o.red else Outpost.BANNERS[o.biome], "lit": o.is_burning()})
-	marks.append({"at": site.stronghold.global_position, "color": Outpost.RED, "lit": true, "big": true})
+	for camp in site.camps:
+		if camp.red or _is_within(camp, FIRE_RANGE):
+			marks.append({"at": camp.global_position, "color": Outpost.RED if camp.red else HOME_COLOR, "lit": camp.is_burning(), "big": true})
+	for house in site.buildings:
+		if house.known and not house.is_empty() and _is_within(house, HOUSE_RANGE):
+			marks.append({"at": house.global_position, "color": Worker.ACCENT if house.has_gift() else Color(0.8, 0.8, 0.8), "lit": true, "house": true})
 	if raids.phase == Raids.Phase.GATHERING:
 		for camp in raids.camps:
 			marks.append({"at": camp, "color": RAID_COLOR, "lit": true, "smoke": true})
@@ -40,6 +47,8 @@ func _draw() -> void:
 			continue
 		var r := 11.0 if mark.has("big") else 7.0
 		var shape := PackedVector2Array([Vector2(x, 15 - r), Vector2(x + r, 15), Vector2(x, 15 + r), Vector2(x - r, 15)])
+		if mark.has("house"):
+			shape = PackedVector2Array([Vector2(x, 7), Vector2(x + 7, 14), Vector2(x + 5, 14), Vector2(x + 5, 21), Vector2(x - 5, 21), Vector2(x - 5, 14), Vector2(x - 7, 14)])
 		if mark.lit:
 			draw_colored_polygon(shape, mark.color)
 		else:
@@ -52,6 +61,10 @@ func _draw() -> void:
 		var text := str(roundi(distance))
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		Icons.number(self, Vector2((size.x - width) / 2.0, size.y + 18), text, Color.WHITE, 15)
+
+
+func _is_within(place: Node3D, meters: float) -> bool:
+	return place.global_position.distance_squared_to(camera.global_position) < meters * meters
 
 
 ## Where a direction falls on the strip: 0 is straight ahead, and the ends are at 0.5.

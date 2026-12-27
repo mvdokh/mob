@@ -77,3 +77,44 @@ static func flame(on: CanvasItem, at: Vector2, color: Color) -> void:
 		at + Vector2(0, -11), at + Vector2(5, -3), at + Vector2(7, 3), at + Vector2(4, 9),
 		at + Vector2(-4, 9), at + Vector2(-7, 3), at + Vector2(-4, -2), at + Vector2(-2, -4),
 	]), color)
+
+
+static func house(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -9), at + Vector2(9, 0), at + Vector2(6, 0), at + Vector2(6, 8),
+		at + Vector2(-6, 8), at + Vector2(-6, 0), at + Vector2(-9, 0)]), color)
+
+
+static func bullet(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -8), at + Vector2(3, -3), at + Vector2(3, 7), at + Vector2(-3, 7), at + Vector2(-3, -3)]), color)
+
+
+## Anything you can hold or wear.
+static func item(on: CanvasItem, kind: int, at: Vector2, color: Color) -> void:
+	match kind:
+		Items.Kind.SPEAR:
+			spear(on, at + Vector2(0, 1), color)
+		Items.Kind.AXE:
+			axe(on, at, color)
+		Items.Kind.PICKAXE:
+			on.draw_line(at + Vector2(-6, 9), at + Vector2(3, -4), color, 2.5, true)
+			on.draw_arc(at + Vector2(-3, 5), 13.0, -PI * 0.52, -PI * 0.08, 12, color, 3.0, true)
+		Items.Kind.HAMMER:
+			hammer(on, at, color)
+		Items.Kind.BOW:
+			on.draw_arc(at + Vector2(-5, 0), 10.0, -PI * 0.42, PI * 0.42, 14, color, 2.5, true)
+			on.draw_line(at + Vector2(-2.5, -9.5), at + Vector2(-2.5, 9.5), color, 1.2, true)
+			on.draw_line(at + Vector2(-8, 0), at + Vector2(9, 0), color, 1.8, true)
+		Items.Kind.PISTOL:
+			on.draw_rect(Rect2(at + Vector2(-8, -5), Vector2(17, 5)), color)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-8, -1), at + Vector2(-2, -1), at + Vector2(-4, 9), at + Vector2(-10, 9)]), color)
+		Items.Kind.RIFLE:
+			on.draw_line(at + Vector2(-2, -1), at + Vector2(13, -5), color, 2.2, true)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-13, 2), at + Vector2(0, -3), at + Vector2(1, 1), at + Vector2(-12, 8)]), color)
+		Items.Kind.SHOTGUN:
+			on.draw_line(at + Vector2(-2, -1), at + Vector2(11, -5), color, 5.0, true)
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-12, 2), at + Vector2(0, -4), at + Vector2(1, 2), at + Vector2(-11, 9)]), color)
+		Items.Kind.BOOTS:
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-5, -8), at + Vector2(1, -8), at + Vector2(1, 1), at + Vector2(8, 4), at + Vector2(8, 8), at + Vector2(-5, 8)]), color)
+		Items.Kind.SPYGLASS:
+			on.draw_line(at + Vector2(-8, 6), at + Vector2(0, 0), color, 4.0, true)
+			on.draw_line(at + Vector2(0, 0), at + Vector2(8, -6), color, 7.0, true)

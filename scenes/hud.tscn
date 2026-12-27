@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=11 format=3]
 
 [ext_resource type="Script" path="res://scripts/hud.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/crosshair.gd" id="2"]
@@ -7,6 +7,8 @@
 [ext_resource type="Script" path="res://scripts/score.gd" id="5"]
 [ext_resource type="Script" path="res://scripts/people_panel.gd" id="6"]
 [ext_resource type="Script" path="res://scripts/pointer.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/belt.gd" id="belt"]
+[ext_resource type="Script" path="res://scripts/menu.gd" id="menu"]
 
 [sub_resource type="Gradient" id="hurt_colors"]
 offsets = PackedFloat32Array(0.45, 1)
@@ -176,47 +178,25 @@ offset_bottom = 42.0
 mouse_filter = 2
 script = ExtResource("4")
 
-[node name="Pause" type="ColorRect" parent="."]
+[node name="Belt" type="Control" parent="Play"]
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -560.0
+offset_top = -76.0
+offset_right = -20.0
+offset_bottom = -20.0
+mouse_filter = 2
+script = ExtResource("belt")
+
+[node name="Pause" type="Control" parent="."]
 process_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-color = Color(0.06, 0.06, 0.07, 0.82)
-
-[node name="Box" type="VBoxContainer" parent="Pause"]
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -300.0
-offset_top = -330.0
-offset_right = 300.0
-offset_bottom = 330.0
-mouse_filter = 2
-theme_override_constants/separation = 16
-alignment = 1
-
-[node name="Title" type="Label" parent="Pause/Box"]
-label_settings = SubResource("title")
-text = "Mob"
-horizontal_alignment = 1
-
-[node name="Controls" type="Label" parent="Pause/Box"]
-label_settings = SubResource("text")
-text = "Keep your fire lit. Put out the red one.
-
-WASD  move        Shift  run        Left click  hit, or light a fire
-Right click  send people, or attack
-
-E  add people        Q  everyone        G  fighters
-F  follow me        R  back to work        M  mute"
-horizontal_alignment = 1
-
-[node name="Start" type="Label" parent="Pause/Box"]
-modulate = Color(1, 0.7, 0.2, 1)
-label_settings = SubResource("text")
-text = "Click to play"
-horizontal_alignment = 1
+script = ExtResource("menu")
 
 [node name="End" type="ColorRect" parent="."]
 process_mode = 3
@@ -251,5 +231,5 @@ horizontal_alignment = 1
 [node name="Again" type="Label" parent="End/Box"]
 modulate = Color(1, 0.7, 0.2, 1)
 label_settings = SubResource("text")
-text = "Click  new land          R  again"
+text = "Click  new land          R  again          Esc  quit"
 horizontal_alignment = 1

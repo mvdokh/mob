@@ -3,8 +3,8 @@ extends Node3D
 ## A jointed body, animated in code: hips, knees, ankles, shoulders, elbows and a wrist.
 ## The unit says how fast it's moving and what it's doing, and this moves the limbs to match.
 
-enum Act { NONE, HOE, HAMMER, CHOP, TEND, SIT, READY, SCARED, AIM }
-enum Tool { NONE, HOE, AXE, HAMMER, SPEAR, BOW, CLUB }
+enum Act { NONE, HOE, HAMMER, CHOP, TEND, SIT, READY, SCARED, AIM, SEARCH, MINE, SHOOT, KNEEL, TALK, STRETCH, DANCE, WATCH, WARM }
+enum Tool { NONE, HOE, AXE, HAMMER, SPEAR, BOW, CLUB, PICKAXE, RIFLE }
 
 const THIGH := 0.43
 const SHIN := 0.43
@@ -26,7 +26,11 @@ const HAIRS: Array[Color] = [Color(0.10, 0.08, 0.07), Color(0.27, 0.17, 0.10), C
 const WOOD := Color(0.42, 0.31, 0.20)
 const METAL := Color(0.62, 0.65, 0.70)
 
-const KNOCKS := {Act.HOE: "dig", Act.CHOP: "chop", Act.HAMMER: "hammer", Act.TEND: "dig"}
+const DETAIL := 42.0               ## Eyes, belts and the like are only drawn this close.
+const EVERY_FRAME := 32.0         ## Farther away than this, limbs move every other frame,
+const HALF := 64.0                ## and farther than this, every third.
+const FLINCH_TIME := 0.34
+const KNOCKS := {Act.HOE: "dig", Act.CHOP: "chop", Act.MINE: "mine", Act.HAMMER: "hammer", Act.TEND: "dig"}
 
 static var animate := DisplayServer.get_name() != "headless"
 static var _count := 0
@@ -37,6 +41,7 @@ static var _paints := {}
 
 var speed := 0.0
 var act := Act.NONE
+var partner: Node3D                ## Who they're talking to.
 var tool := Tool.NONE:
 	set(value):
 		if tool != value:
@@ -61,6 +66,7 @@ var _strike_left := 0.0
 var _wave_left := 0.0
 var _cheer_left := 0.0
 var _glance := 0.0
+var _faces_you := false            ## You're close by, so their head turns to you.
 var _tools: Dictionary[int, Node3D] = {}
 var _upper: Node3D
 var _head: Node3D
@@ -78,6 +84,13 @@ var _wrist: Node3D                  ## and the right wrist, for tools.
 var _torch: Torch                  ## Only for those who carry one.
 var _fall := -1.0                   ## Seconds since falling down. Below zero while alive.
 var _fall_side := 1.0
+var _flinch_left := 0.0
+var _dances := false               ## Celebrates by dancing instead of jumping.
+var _rest := 1                     ## Moves its limbs once every so many frames.
+var _frame := randi() % 6
+var _saved_up := 0.0
+var _last_speed := 0.0
+var _surge := 0.0                  ## Leaning into a start, and back when stopping.
 var _last_turn := 0.0
 var _bank := 0.0
 
@@ -151,6 +164,14 @@ func wave() -> void:
 
 func cheer(seconds: float) -> void:
 	_cheer_left = seconds + randf() * 0.6
+	_dances = randf() < 0.4
+	if _dances:
+		_cheer_left *= 2.0
+
+
+## Hit by something: the head snaps back and the shoulders give.
+func flinch() -> void:
+	_flinch_left = FLINCH_TIME
 
 
 ## The knees give way, and the body drops to the ground.
@@ -179,12 +200,21 @@ func _process(delta: float) -> void:
 		var camera := get_viewport().get_camera_3d()
 		var distance := camera.global_position.distance_to(global_position) if camera else INF
 		_is_near = distance < NEAR
+		_rest = 1 if distance < EVERY_FRAME else 2 if distance < HALF else 3
+		_faces_you = camera and distance < 7.0 and randf() < 0.75
 		_is_heard = distance < HEARD
 		if _torch:
 			_torch.lit = Weather.dark > 0.45 and _has_free_hand()
 	if not _is_near:
 		return
+	_saved_up += delta
+	_frame += 1
+	if _frame % _rest != 0:
+		return
+	delta = _saved_up
+	_saved_up = 0.0
 	_time += delta * _pace
+	_flinch_left = maxf(0.0, _flinch_left - delta)
 	_strike_left = maxf(0.0, _strike_left - delta)
 	_wave_left -= delta
 	_cheer_left -= delta
@@ -204,8 +234,11 @@ func _process(delta: float) -> void:
 	var nod := 0.0
 	var hop := 0.0
 	var seat := -1.0               # Height of the hips when sitting.
+	var sway := 0.0                # Hips to one side.
 	var glance := _glance
 	var moving := speed > 0.3
+	if _faces_you and _strike_left <= 0.0:
+		glance = clampf(_angle_to(get_viewport().get_camera_3d()), -1.15, 1.15)
 	if moving:
 		var reach := clampf(0.20 + speed * 0.085, 0.0, 0.64)
 		var run := smoothstep(2.6, 4.4, speed)
@@ -225,7 +258,7 @@ func _process(delta: float) -> void:
 			_left_down = not _left_down
 			if _is_heard:
 				Sounds.play("step", global_position, -10.0, 3.0)
-		glance = _glance * 0.25
+		glance *= 0.25 if not _faces_you else 0.7
 
 	match act:
 		Act.SCARED:
@@ -239,14 +272,104 @@ func _process(delta: float) -> void:
 			spread = 0.02
 			lean -= 0.12
 			glance = 0.0
+			if tool == Tool.RIFLE:
+				arm = Vector2(0.95, 0.40)
+				elbow = Vector2(0.80, 1.45)
+				spread = -0.14
 			if not moving:
 				var shift := 0.05 * sin(_time * 2.6)
 				leg = Vector2(0.55 + shift, -0.22 + shift)
 				knee = Vector2(0.60, 0.42)
 				twist = -0.25
+		Act.SHOOT:
+			arm = Vector2(1.38, 0.95)
+			elbow = Vector2(0.28, 1.70)
+			spread = -0.20
+			lean = -0.10
+			twist = -0.32
+			glance = 0.0
+			nod = -0.10
+			leg = Vector2(0.38, -0.30)
+			knee = Vector2(0.42, 0.18)
 		_:
 			if not moving:
 				match act:
+					Act.MINE:
+						var lift := _lift(0.60)
+						arm = Vector2(lerpf(0.95, 2.45, lift), lerpf(0.90, 2.60, lift))
+						elbow = Vector2(lerpf(0.25, 0.85, lift), lerpf(0.20, 1.00, lift))
+						wrist = lerpf(-1.05, -0.15, lift)
+						lean = lerpf(-0.62, 0.14, lift)
+						twist = lerpf(0.10, -0.25, lift)
+						spread = -0.15
+						leg = Vector2(lerpf(0.60, 0.35, lift), -0.22)
+						knee = Vector2(lerpf(0.80, 0.35, lift), 0.25)
+						glance = 0.0
+					Act.KNEEL:
+						var rub := sin(_time * 9.0)
+						leg = Vector2(1.50, -0.12)
+						knee = Vector2(1.52, 1.62)
+						arm = Vector2(0.95 + 0.10 * rub, 0.95 - 0.10 * rub)
+						elbow = Vector2(0.45 - 0.12 * rub, 0.45 + 0.12 * rub)
+						spread = -0.10
+						lean = -0.48 + 0.02 * breath
+						nod = -0.12
+						glance = 0.0
+						seat = 0.50
+					Act.SEARCH:
+						var turn := sin(_time * 0.9)
+						var busy := sin(_time * 5.0)
+						arm = Vector2(1.05 + 0.28 * busy, 1.05 - 0.28 * busy)
+						elbow = Vector2(0.55 - 0.35 * busy, 0.55 + 0.35 * busy)
+						twist = 0.42 * turn
+						lean = -0.46 - 0.10 * cos(_time * 0.7)
+						leg = Vector2(0.45, 0.10)
+						knee = Vector2(0.62, 0.42)
+						nod = -0.20
+						glance = 0.35 * turn
+					Act.TALK:
+						var speaks := sin(_time * 0.55 + (PI if raider else 0.0) + _phase) > 0.0  # They take turns.
+						var beat := sin(_time * 4.2) * sin(_time * 1.3)
+						if speaks:
+							arm = Vector2(0.55 + 0.30 * beat, 0.62 - 0.26 * beat)
+							elbow = Vector2(1.25 + 0.35 * beat, 1.15 - 0.40 * beat)
+							spread = 0.14
+							nod = 0.05 * sin(_time * 6.0)
+						else:
+							arm = Vector2(0.42, 0.40)  # Listening, arms folded.
+							elbow = Vector2(1.72, 1.66)
+							spread = -0.34
+							nod = 0.07 * maxf(0.0, sin(_time * 3.1))
+						sway = 0.025 * sin(_time * 0.8)
+						glance = clampf(_angle_to(partner), -1.0, 1.0) if partner else 0.0
+					Act.STRETCH:
+						var t := fposmod(_time * 0.16, 1.0)
+						var up := smoothstep(0.05, 0.22, t) * (1.0 - smoothstep(0.42, 0.56, t))
+						var side := smoothstep(0.60, 0.68, t) * (1.0 - smoothstep(0.90, 0.98, t))
+						arm = Vector2.ONE * (0.06 + 2.95 * up) + Vector2(0.25, 0.25) * side
+						elbow = Vector2.ONE * (0.22 + 0.25 * up) + Vector2.ONE * 1.5 * side
+						spread = 0.09 + 0.10 * up + 0.55 * side  # Then hands on hips, leaning over.
+						lean += 0.16 * up
+						roll = 0.22 * side * sin((t - 0.60) / 0.38 * TAU)
+						nod = 0.25 * up
+						hop = 0.03 * up
+					Act.WATCH:
+						var sweep := sin(_time * 0.42)
+						arm.x = 1.62
+						elbow.x = 2.15
+						spread = 0.16
+						twist = 0.30 * sweep
+						glance = 0.65 * sweep
+						lean = -0.05
+						leg = Vector2(0.16, -0.10)
+					Act.WARM:
+						var rub := sin(_time * 7.0) * maxf(0.0, sin(_time * 0.8))
+						arm = Vector2(0.98 + 0.10 * rub, 0.98 - 0.10 * rub)
+						elbow = Vector2(0.62, 0.62)
+						spread = -0.12 * float(rub != 0.0)
+						lean = -0.12
+						knee = Vector2(0.16, 0.10)
+						sway = 0.02 * sin(_time * 0.9)
 					Act.HOE:
 						var lift := _lift(0.62)
 						arm = Vector2.ONE * lerpf(0.55, 1.95, lift)
@@ -310,6 +433,10 @@ func _process(delta: float) -> void:
 		arm.y = 1.75
 		elbow.y = 1.95
 		lean -= 0.10
+	if tool == Tool.RIFLE and act not in [Act.READY, Act.SHOOT] and _wave_left <= 0.0 and _cheer_left <= 0.0:
+		arm = Vector2(0.62, 0.30) + Vector2(0.06, 0.06) * sin(_phase) * float(moving)  # Across the chest.
+		elbow = Vector2(1.30, 1.50)
+		spread = -0.18
 	if tool == Tool.SPEAR and act != Act.READY and seat < 0.0:
 		arm.y = 0.35 + 0.05 * sin(_phase) * float(moving)  # Holding it upright, even on the move.
 		elbow.y = 0.95
@@ -317,7 +444,18 @@ func _process(delta: float) -> void:
 		arm.x = 2.6
 		elbow.x = 0.45 + 0.45 * sin(_time * 13.0)
 		spread = 0.25
-	if _cheer_left > 0.0:
+	if _cheer_left > 0.0 and _dances and not moving:
+		var beat := _time * 7.0
+		arm = Vector2(1.4 + 0.9 * sin(beat), 1.4 - 0.9 * sin(beat))
+		elbow = Vector2.ONE * (1.1 + 0.4 * cos(beat * 2.0))
+		spread = 0.45
+		twist = 0.45 * sin(beat * 0.5)
+		sway = 0.07 * sin(beat * 0.5)
+		roll = -0.12 * sin(beat * 0.5)
+		hop = 0.07 * absf(sin(beat))
+		leg = Vector2(maxf(0.0, sin(beat * 0.5)), maxf(0.0, -sin(beat * 0.5))) * 0.9
+		knee = leg * 1.5 + Vector2.ONE * 0.12
+	elif _cheer_left > 0.0:
 		var pump := absf(sin(_time * 6.0))
 		arm = Vector2.ONE * (2.35 + 0.35 * pump)
 		elbow = Vector2.ONE * (0.75 - 0.6 * pump)
@@ -327,7 +465,11 @@ func _process(delta: float) -> void:
 			knee = Vector2.ONE * 0.5 * (1.0 - pump)
 			leg = knee * 0.5
 	var hit := sin(PI * _strike_left / STRIKE_TIME)
-	if hit > 0.0:
+	if hit > 0.0 and act == Act.SHOOT:
+		lean += 0.12 * hit
+		twist -= 0.10 * hit
+		arm -= Vector2(0.10, 0.16) * hit
+	elif hit > 0.0:
 		if raider:
 			var raised := _strike_left > STRIKE_TIME * 0.55
 			arm.y = 2.7 if raised else 0.9
@@ -341,7 +483,21 @@ func _process(delta: float) -> void:
 		lean -= 0.28 * hit
 		leg += Vector2(0.18, -0.12) * hit
 
-	# Leaning into turns.
+	var flinch := _flinch_left / FLINCH_TIME
+	if flinch > 0.0:
+		var give := sin(PI * minf(1.0, flinch * 1.15)) * flinch
+		lean += 0.42 * give
+		nod += 0.45 * give
+		twist += 0.35 * give * _fall_side
+		knee += Vector2.ONE * 0.35 * give
+		leg += Vector2.ONE * 0.10 * give
+		arm += Vector2(0.45, 0.25) * give
+		spread += 0.25 * give
+
+	# Leaning into starts and turns.
+	_surge = lerpf(_surge, clampf((speed - _last_speed) / maxf(delta, 0.001) * 0.012, -0.16, 0.16), 1.0 - exp(-delta * 7.0))
+	_last_speed = speed
+	lean -= _surge
 	var turned := angle_difference(_last_turn, rotation.y) / maxf(delta, 0.001)
 	_last_turn = rotation.y
 	_bank = lerpf(_bank, clampf(turned * speed * 0.012, -0.16, 0.16), 1.0 - exp(-delta * 6.0))
@@ -356,24 +512,36 @@ func _process(delta: float) -> void:
 		# The sole stays flat while it carries weight, and points down as the leg swings.
 		_turn(_feet[i], -(leg[i] - knee[i]) * (0.35 if moving and knee[i] > 0.45 else 0.95), blend)
 	_turn(_wrist, wrist, blend)
-	_turn(_skirt, 1.35 if seat > 0.0 else clampf((leg.x + leg.y) * 0.4 - lean * 0.5, -0.1, 0.8), blend)
+	_turn(_skirt, 1.35 if act == Act.SIT and seat > 0.0 else clampf((leg.x + leg.y) * 0.4 - lean * 0.5, -0.1, 0.8), blend)
 	_turn(_upper, lean, blend)
 	_upper.rotation.y = lerpf(_upper.rotation.y, twist, blend)
 	_upper.rotation.z = lerpf(_upper.rotation.z, roll + _bank, blend)
 	var height := lerpf(_upper.position.y, seat, blend) if seat > 0.0 else lerpf(_upper.position.y, _standing_height() + hop, 1.0 - exp(-delta * 30.0))
 	_upper.position.y = height
-	for l in _legs:
-		l.position.y = height
+	_upper.position.x = lerpf(_upper.position.x, sway + (0.022 * cos(_phase) if moving else 0.0), blend)
+	for i in 2:
+		_legs[i].position.y = height
+		_legs[i].position.x = 0.095 * (2 * i - 1) + _upper.position.x * 0.6
 	_head.rotation.y = lerpf(_head.rotation.y, glance - twist * 0.6, 1.0 - exp(-delta * 5.0))
 	_head.rotation.x = lerpf(_head.rotation.x, nod - lean * 0.7, blend)
 	_pose_spear(hit, blend)
+	_pose_rifle(hit, blend)
 	if _torch and _torch.lit:
 		_torch.global_basis = global_basis * Basis(Vector3.RIGHT, -0.12)  # Upright, whatever the arm does.
 
 
 ## The left hand can hold a torch.
 func _has_free_hand() -> bool:
-	return act in [Act.NONE, Act.READY] and tool in [Tool.NONE, Tool.SPEAR, Tool.CLUB]
+	return act in [Act.NONE, Act.READY, Act.STRETCH, Act.WATCH, Act.TALK, Act.WARM] and tool in [Tool.NONE, Tool.SPEAR, Tool.CLUB]
+
+
+## How far the head has to turn to look at something.
+func _angle_to(thing: Node3D) -> float:
+	if not is_instance_valid(thing):
+		return 0.0
+	var to := global_basis.inverse() * (thing.global_position - global_position)
+	var angle := atan2(-to.x, -to.z)
+	return angle if absf(angle) < 1.9 else 0.0
 
 
 func _turn(joint: Node3D, angle: float, blend: float) -> void:
@@ -433,6 +601,23 @@ func _pose_spear(hit: float, blend: float) -> void:
 	spear.rotation.x = lerpf(spear.rotation.x, -1.46 if level else -1.35 if sitting else -0.08 - _upper.rotation.x, blend)
 	var goal := Vector3(0.17, 0.25, -0.42 - 0.70 * hit) if level else Vector3(0.42, -0.02, -0.3) if sitting else Vector3(0.25, 0.20, -0.33)
 	spear.position = spear.position.lerp(goal, blend)
+
+
+## Against the shoulder when aiming, forward when someone is close, across the chest otherwise.
+func _pose_rifle(hit: float, blend: float) -> void:
+	if tool != Tool.RIFLE:
+		return
+	var rifle := _tools[Tool.RIFLE]
+	var at := Vector3(0.02, 0.24, -0.27)
+	var turn := Vector3(0.55, 1.15, 0.0)
+	if act == Act.SHOOT:
+		at = Vector3(0.12, 0.50, -0.30 + 0.07 * hit)
+		turn = Vector3(-_upper.rotation.x + 0.10 * hit, -_upper.rotation.y, 0.0)
+	elif act == Act.READY or hit > 0.0:
+		at = Vector3(0.12, 0.26, -0.34 - 0.55 * hit)
+		turn = Vector3(0.05 - _upper.rotation.x, 0.0, 0.0)
+	rifle.position = rifle.position.lerp(at, blend)
+	rifle.rotation = rifle.rotation.lerp(turn, blend)
 
 
 # --- Building the body ---
@@ -502,6 +687,17 @@ func _add_tools() -> void:
 	_part(spear, _cone(0.0, 0.042, 0.24), Vector3(0, 1.15, 0), metal).scale = Vector3(1, 1, 0.4)
 	_part(spear, _cone(0.026, 0.022, 0.07), Vector3(0, 1.02, 0), metal, false)
 	_tools[Tool.SPEAR] = spear
+	var pick: Node3D = made.call(Tool.PICKAXE, 0.86, 0.018, wood)
+	for side: float in [-1.0, 1.0]:
+		var spike := _part(pick, _cone(0.006, 0.026, 0.30), Vector3(0, side * 0.145, -0.63 + 0.03), metal)
+		spike.rotation.x = side * 0.22 + (PI if side < 0.0 else 0.0)
+	var rifle := _joint(_upper, Vector3(0.02, 0.24, -0.27))
+	var barrel := _part(rifle, _cone(0.011, 0.014, 0.74), Vector3(0, 0.035, -0.42), _paint(Color(0.17, 0.17, 0.19)))
+	barrel.rotation.x = -PI / 2.0
+	_part(rifle, _box(Vector3(0.036, 0.05, 0.62)), Vector3(0, 0.005, -0.18), wood)
+	_part(rifle, _box(Vector3(0.036, 0.11, 0.24)), Vector3(0, -0.045, 0.21), wood).rotation.x = 0.16
+	_part(rifle, _box(Vector3(0.028, 0.04, 0.16)), Vector3(0, 0.04, 0.02), metal, false)
+	_tools[Tool.RIFLE] = rifle
 
 
 func _show_tool() -> void:
@@ -523,6 +719,7 @@ func _part(parent: Node3D, mesh: Mesh, at: Vector3, paint: Material, shadow := t
 	part.position = at
 	if not shadow:
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		part.visibility_range_end = DETAIL
 	parent.add_child(part)
 	return part
 

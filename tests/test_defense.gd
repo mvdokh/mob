@@ -107,9 +107,14 @@ func case_adding_people() -> void:
 	await tap(KEY_E)
 	check(squad.workers.size() == 7 and site.supplies == 9, "not without supplies")
 	site.supplies = 1000
-	for i in 12:
+	var paid := 0
+	var first := site.person_price()
+	for i in 20:
+		if squad.workers.size() < Site.HOME_ROOM:
+			paid += site.person_price()
 		await tap(KEY_E)
-	check(squad.workers.size() == Site.HOME_ROOM and site.supplies == 950, "a full home charges nothing, %d left" % site.supplies)
+	check(squad.workers.size() == Site.HOME_ROOM and site.supplies == 1000 - paid, "a full home charges nothing, %d left" % site.supplies)
+	check(first == 10 and site.person_price() > first, "people cost more as you grow: %d, then %d" % [first, site.person_price()])
 	var held := InputEventKey.new()
 	held.physical_keycode = KEY_E
 	held.pressed = true
@@ -121,7 +126,7 @@ func case_adding_people() -> void:
 	again.echo = true
 	Input.parse_input_event(again)
 	await frames(2)
-	check(squad.workers.size() == 12, "holding E keeps adding")
+	check(squad.workers.size() == Site.HOME_ROOM, "holding E keeps adding")
 
 
 func case_guards_fight_and_return() -> void:
@@ -238,7 +243,7 @@ func case_raids_keep_growing() -> void:
 		check(raiders.size() > last, "raid %d brings %d raiders" % [i + 1, raiders.size()])
 		last = raiders.size()
 		check(raiders.all(func(r: Raider) -> bool: return camps.any(func(c: Vector3) -> bool: return r.global_position.distance_to(c) < 7)), "from where the smoke was")
-		check(raiders[0].max_health == 8 + i, "with %d health each" % raiders[0].max_health)
+		check(raiders[0].max_health == 8 + i + Raids.LATE_TOUGHNESS * maxi(0, i + 1 - Raids.LATE_FROM), "with %d health each" % raiders[0].max_health)
 		for r: Raider in raiders:
 			r.take_damage(1000)
 		await frames(5)
@@ -246,7 +251,7 @@ func case_raids_keep_growing() -> void:
 
 
 func case_red_camp_falling_wins() -> void:
-	var camp := site.stronghold
+	var camp := site.camps[0]
 	check(camp.red and site.red_fires().size() == 1 and site.red_fires()[0] == camp, "the rival starts with one fire")
 	camp.take_damage(camp.full_health - 1)
 	check(not main.over, "it has to go out completely")

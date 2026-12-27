@@ -10,7 +10,7 @@ var _harvest := 0.0
 
 
 func _work(here: Array[Worker], delta: float) -> void:
-	_harvest += delta * here.size() * YIELD[site.world.biome_at(global_position)] / HARVEST_TIME
+	_harvest += delta * here.size() * YIELD[site.world.biome_at(global_position)] / HARVEST_TIME * (1.5 if site.has_tools(Items.Kind.HOES) else 1.0)
 	if _harvest >= 1.0:
 		_harvest -= 1.0
 		site.earn(1)

@@ -25,6 +25,7 @@ const ORDER_COLOR := Color(0.35, 0.90, 0.85)
 
 var hovered: Worker
 var aimed_raider: Raider
+var aimed_pickup: Pickup           ## Something in a building that you could take.
 var aim_station: Station           ## The station you're pointing at, if any.
 var aim_point := Vector3.ZERO
 var aim_valid := false
@@ -34,10 +35,12 @@ var aim_valid := false
 
 func _ready() -> void:
 	refused.connect(func(_text: String) -> void: Sounds.play("no", Vector3.INF, -4.0))
+	player.refused.connect(func(text: String) -> void: refused.emit(text))
 
 
 func _physics_process(_delta: float) -> void:
 	_update_hovered()
+	aimed_pickup = _pick_pickup()
 	_update_aim()
 	# Stations draw their own outline, so the marker is only for open ground.
 	marker.visible = aim_valid and not aim_station and not aimed_raider and not squad.selection().is_empty()
@@ -48,11 +51,17 @@ func _physics_process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _switches_tool(event):
+		return
 	if event.is_action_pressed("select_aimed"):
 		var fire := player.cold_fire_in_reach()
-		if hovered and not player.target_in_reach():
+		if player.target_in_reach() or player.raider_in_sight():
+			player.swing()
+		elif aimed_pickup:
+			aimed_pickup.take(player)
+		elif hovered:
 			squad.toggle(hovered)
-		elif fire and not player.target_in_reach():
+		elif fire:
 			if not fire.light():
 				refused.emit("Need %d" % fire.price())
 		else:
@@ -75,6 +84,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			_confirm()
 
 
+## Number keys pick what you hold, and the mouse wheel goes through all of it.
+func _switches_tool(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	if key and key.pressed and not key.echo and key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + Items.HAND_KINDS:
+		player.hold(key.physical_keycode - KEY_1)
+		return true
+	var wheel := event as InputEventMouseButton
+	if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		player.cycle(1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
+		return true
+	return false
+
+
 ## Sends the people you picked. With nobody picked, the right ones go by themselves:
 ## fighters to a fight, and one free person to a job.
 func _give_order() -> void:
@@ -95,7 +117,11 @@ func _give_order() -> void:
 			return
 		if who.is_empty():
 			if aim_station.free_slots() <= 0:
-				refused.emit("Full" if aim_station.built else "Someone's coming")
+				var house := aim_station as Building
+				if house and not house.has_goods():
+					refused.emit("Go in yourself" if house.has_gift() else "Empty")
+				else:
+					refused.emit("Full" if aim_station.built and not house else "Someone's coming")
 				return
 			var volunteer := squad.volunteer(aim_station)
 			if not volunteer:
@@ -114,12 +140,12 @@ func add_person(quiet := false) -> void:
 	if squad.workers.size() >= site.room():
 		if not quiet:
 			refused.emit("Full: take another fire" if site.room() < Squad.MAX_PEOPLE else "Full")
-	elif not site.spend(Beacon.SETTLER_COST):
+		return
+	var worker := squad.call_person()
+	if not worker:
 		if not quiet:
-			refused.emit("Need %d" % Beacon.SETTLER_COST)
+			refused.emit("Need %d" % site.person_price())
 	else:
-		var angle := randf() * TAU
-		var worker := squad.settle(site.beacon.global_position + Vector3(sin(angle), 0, cos(angle)) * 3.0)
 		worker.face(camera.global_position)
 		worker.acknowledge()
 		Sounds.play("join", Vector3.INF, -4.0)
@@ -145,6 +171,18 @@ func _update_hovered() -> void:
 		hovered = best
 		if hovered:
 			hovered.hovered = true
+
+
+func _pick_pickup() -> Pickup:
+	var best: Pickup = null
+	var best_angle := Pickup.ANGLE
+	var from := camera.global_position
+	for pickup: Pickup in get_tree().get_nodes_in_group(&"pickups"):
+		var to := pickup.global_position + Vector3.UP * 0.1 - from
+		if to.length() < Pickup.REACH + 0.6 and (-camera.global_basis.z).angle_to(to) < best_angle:
+			best = pickup
+			best_angle = (-camera.global_basis.z).angle_to(to)
+	return best
 
 
 ## Whoever is closest to the crosshair, with a little aim assist.
@@ -175,6 +213,9 @@ func _update_aim() -> void:
 	var from := camera.global_position
 	var forward := -camera.global_basis.z
 	_aim_at_station(null)
+	if aimed_pickup:
+		aim_valid = false
+		return
 	aim_valid = asin(clampf(forward.y, -1, 1)) < MAX_UPWARD_AIM
 	var hit := _ray(from, from + forward * ORDER_RANGE, WORLD_LAYER | Station.PICK_LAYER)
 	var on_marker := guide.fire and forward.angle_to(guide.fire.mark_point() - from) < MARKER_ANGLE
@@ -200,7 +241,7 @@ func _update_aim() -> void:
 func _pick_fire(from: Vector3, forward: Vector3) -> Outpost:
 	var best: Outpost = null
 	var best_angle := FIRE_ANGLE
-	for fire: Outpost in site.outposts + [site.stronghold]:
+	for fire in site.fires:
 		if not fire.known or from.distance_to(fire.global_position) > FIRE_RANGE and fire != guide.fire:
 			continue
 		var angle := forward.angle_to(fire.mark_point() - from)

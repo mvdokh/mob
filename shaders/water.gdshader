@@ -13,7 +13,10 @@ global uniform vec3 daylight;
 global uniform float rainfall;
 global uniform float windy;
 
+#include "heights.gdshaderinc"
+
 const int STEPS = 26;
+const float HAND_REACH = 2.6;  // Whatever is closer than this is in your hands.
 
 varying vec3 place;
 
@@ -32,8 +35,10 @@ vec3 to_screen(vec3 view, mat4 projection) {
 }
 
 // Follows the mirrored view ray across the picture until it meets something. What's off
-// screen can't be found this way, so there the sky shows instead.
-vec4 mirror(vec3 from, vec3 ray, mat4 projection, mat4 unproject, float jitter) {
+// screen can't be found this way, so there the sky shows instead. The picture only knows the
+// front of things, so anything standing between you and the ray is passed over: otherwise
+// the near bank, or the tool in your hand, would show up in the water too.
+vec4 mirror(vec3 from, vec3 ray, mat4 projection, mat4 unproject, mat4 to_world, float jitter) {
 	float travel = 0.35;
 	float before = 0.0;
 	for (int i = 0; i < STEPS; i++) {
@@ -57,8 +62,15 @@ vec4 mirror(vec3 from, vec3 ray, mat4 projection, mat4 unproject, float jitter) 
 					near = middle;
 				}
 			}
-			vec2 edge = smoothstep(vec2(0.0), vec2(0.12), spot.xy) * smoothstep(vec2(0.0), vec2(0.12), 1.0 - spot.xy);
-			return vec4(textureLod(screen, spot.xy, 1.0).rgb, edge.x * edge.y);
+			vec3 found = view_position(spot.xy, unproject);
+			vec3 wanted = from + ray * far;
+			bool is_there = distance(found, wanted) < 2.0 + far * 0.07;
+			bool is_beyond = found.z < from.z - 0.2 && found.z < -HAND_REACH;
+			bool is_dry = (to_world * vec4(found, 1.0)).y > place.y - 0.05;
+			if (is_there && is_beyond && is_dry) {
+				vec2 edge = smoothstep(vec2(0.0), vec2(0.12), spot.xy) * smoothstep(vec2(0.0), vec2(0.12), 1.0 - spot.xy);
+				return vec4(textureLod(screen, spot.xy, 1.0).rgb, edge.x * edge.y);
+			}
 		}
 		before = reach;
 		travel *= 1.26;
@@ -81,7 +93,7 @@ void fragment() {
 	vec3 bottom = view_position(SCREEN_UV, INV_PROJECTION_MATRIX);
 	vec2 bent = SCREEN_UV + tilt * 0.35 * clamp(VERTEX.z - bottom.z, 0.0, 1.5) / max(away * 0.35, 1.0);
 	vec3 seen = view_position(bent, INV_PROJECTION_MATRIX);
-	if (seen.z > VERTEX.z) {
+	if (seen.z > VERTEX.z || (INV_VIEW_MATRIX * vec4(seen, 1.0)).y > place.y) {  // That's a bank, not the bottom.
 		bent = SCREEN_UV;
 		seen = bottom;
 	}
@@ -95,16 +107,25 @@ void fragment() {
 	float line = drop - 0.07 * sin(TIME * 0.8 + wash * 14.0) - wash * 0.34;
 	float lace = smoothstep(0.42, 0.62, texture(noise, place.xz * 1.3 - TIME * 0.02).r * 0.6 + wash * 0.4);
 	float foam = smoothstep(0.10, -0.08, line) * smoothstep(0.0, 0.07, drop) * lace;
+	if (foam > 0.0) {  // Pools in the marsh are too small for waves.
+		float deepest = min(min(height_at(place.xz + vec2(12.0, 0.0)), height_at(place.xz - vec2(12.0, 0.0))),
+				min(height_at(place.xz + vec2(0.0, 12.0)), height_at(place.xz - vec2(0.0, 12.0))));
+		foam *= smoothstep(0.7, 2.2, place.y - deepest);
+	}
 	color = mix(color, vec3(0.80, 0.84, 0.85) * daylight, foam * 0.65);
 
 	vec3 ray = reflect(normalize(VERTEX), NORMAL);
 	float jitter = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	RADIANCE = mirror(VERTEX, ray, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, jitter);
+	RADIANCE = mirror(VERTEX, ray, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, INV_VIEW_MATRIX, jitter);
+	// The last few centimeters by the shore are clear, so no reflection ever touches the ground.
+	float film = smoothstep(0.02, 0.40, drop);
+	RADIANCE.a *= film;
 
 	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float shine = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+	float shine = (0.02 + 0.98 * pow(1.0 - facing, 5.0)) * film;
 	ALBEDO = vec3(0.0);
-	SPECULAR = 0.5 * (1.0 - foam);
+	SPECULAR = 0.5 * (1.0 - foam) * film;
 	ROUGHNESS = 0.05 + foam * 0.5 + clamp(away / 900.0, 0.0, 0.2);
 	EMISSION = color * (1.0 - shine);
+	ALPHA = smoothstep(0.0, 0.10, drop);  // No edge where the ground meets the water.
 }

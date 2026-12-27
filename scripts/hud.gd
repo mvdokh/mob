@@ -3,6 +3,8 @@ extends CanvasLayer
 ## Everything drawn over the game: the score, supplies, your people, short notices and endings.
 
 signal resume_requested
+signal new_game_requested
+signal quit_requested
 signal restart_requested(same_land: bool)
 
 const TOO_DEAR := Color(1, 0.45, 0.35)
@@ -17,6 +19,7 @@ var _message_tween: Tween
 var _announce_tween: Tween
 var _alarm_tween: Tween
 var _end_shown_at := 0
+var map := Map.new()
 
 @onready var _hint: Label = $Play/Hint
 @onready var _aim: Label = $Play/Aim
@@ -26,8 +29,9 @@ var _end_shown_at := 0
 @onready var _dark: ColorRect = $Play/Dark
 @onready var _bar: ColorRect = $Play/BeaconBar
 @onready var _fill: ColorRect = $Play/BeaconBar/Fill
-@onready var _pause: Control = $Pause
+@onready var menu: Menu = $Pause
 @onready var _end: Control = $End
+
 
 
 func _ready() -> void:
@@ -35,26 +39,62 @@ func _ready() -> void:
 	_announcement.modulate.a = 0.0
 	_end.visible = false
 	_dark.modulate.a = 0.0
+	map.site = site
+	map.squad = squad
+	map.raids = raids
+	map.player = commander.player
+	map.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(map)
+	move_child(map, menu.get_index())
+	map.closed.connect(resume_requested.emit)
+	commander.player.traveled.connect(func() -> void: _dark.modulate.a = 1.0)
 	$Play/Stock.site = site
 	$Play/Stock.squad = squad
 	$Play/People.site = site
 	$Play/People.squad = squad
+	$Play/Belt.player = commander.player
 	$Play/Score.raids = raids
 	$Play/Score.site = site
 	commander.refused.connect(show_message)
+	commander.player.collected.connect(_on_found)
+	site.found.connect(_on_found)
 	site.beacon.damaged.connect(_flash_bar)
-	_pause.gui_input.connect(_on_pause_input)
+	menu.play_requested.connect(resume_requested.emit)
+	menu.new_game_requested.connect(new_game_requested.emit)
+	menu.quit_requested.connect(quit_requested.emit)
 	_end.gui_input.connect(_on_end_input)
 
 
+## Covers everything. A new island takes a few seconds, and nothing moves meanwhile.
+func show_loading() -> void:
+	var cover := ColorRect.new()
+	cover.name = "Loading"
+	cover.color = Color(0.05, 0.07, 0.09)
+	cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var words := Label.new()
+	words.text = "Loading"
+	words.add_theme_font_size_override("font_size", 34)
+	words.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	words.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	words.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cover.add_child(words)
+	add_child(cover)
+
+
+func show_map() -> void:
+	map.open()
+	$Play.visible = false
+
+
 func show_pause(paused: bool) -> void:
-	_pause.visible = paused
+	menu.visible = paused
+	menu.open("main")
 	$Play.visible = not paused
 
 
 func show_end(won: bool, summary: String) -> void:
 	$Play.visible = false
-	_pause.visible = false
+	menu.visible = false
 	_end.visible = true
 	_end_shown_at = Time.get_ticks_msec()
 	$End/Box/Title.text = "You win" if won else "Your fire went out"
@@ -100,8 +140,17 @@ func _process(delta: float) -> void:
 	_dark.modulate.a = move_toward(_dark.modulate.a, 0.85 if you.down else 0.0, delta * 2.0)
 
 
+func _on_found(item: int) -> void:
+	announce(Items.title(item))
+
+
 ## The name and price of what you're pointing at. Red means you can't afford it yet.
 func _show_aim() -> void:
+	if commander.aimed_pickup:
+		_aim.visible = true
+		_aim.text = commander.aimed_pickup.label() + "\nLeft click to take it"
+		_aim.modulate = Worker.ACCENT
+		return
 	var station := commander.aim_station
 	_aim.visible = station != null
 	if station:
@@ -114,15 +163,11 @@ func _show_aim() -> void:
 			_aim.text = fire.title + "\nLeft click to light it"
 
 
-func _on_pause_input(event: InputEvent) -> void:
-	if _is_click(event):
-		_pause.accept_event()
-		resume_requested.emit()
-
-
 func _unhandled_key_input(event: InputEvent) -> void:
 	if _end.visible and event.is_action_pressed("order_hold"):  # R, for "retry".
 		_play_again(true)
+	elif _end.visible and event.is_action_pressed("pause"):
+		quit_requested.emit()
 
 
 func _play_again(same_land: bool) -> void:

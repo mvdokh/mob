@@ -12,6 +12,7 @@ const CLOSE := 1.1
 const WAYPOINT_REACH := 0.7        ## How near a unit passes each point of its path.
 const GOAL_REACH := 0.3
 const STUCK_TIME := 0.7
+const SEARCH_BUDGET := 2500        ## Microseconds each frame may spend on finding ways.
 const SQUEEZE_TIME := 1.0
 const RECOVER_AFTER := 6.0        ## Seconds without being hit before wounds start to heal.
 const RECOVER_INTERVAL := 3.0
@@ -27,6 +28,9 @@ var dead := false
 
 var _planted := false             ## Standing firm: others walk around, and nothing nudges it.
 var _has_path := false            ## The agent's default target is the origin, a real place here.
+static var _search_frame := 0
+static var _search_time := 0
+var _search_wait := 0.0
 var _slow_time := 0.0
 var _squeeze_time := 0.0          ## While positive, walks straight past others instead of around.
 var _cooldown := 0.0
@@ -48,6 +52,7 @@ func _ready() -> void:
 	_material = _body.tunic
 	_material.emission = Color(1, 0.25, 0.15)
 	_agent.velocity_computed.connect(_on_velocity_computed)
+	_agent.path_search_max_polygons = 0  # The usual limit gives up halfway across the island.
 
 
 func _choose_foe() -> void:
@@ -92,6 +97,7 @@ func take_damage(amount: int) -> void:
 	Sounds.play("hit", aim_center(), -2.0)
 	if _flash:
 		_flash.kill()
+	_body.flinch()
 	_material.emission_energy_multiplier = 1.0
 	_flash = create_tween()
 	_flash.tween_property(_material, "emission_energy_multiplier", 0.0, 0.25)
@@ -143,10 +149,18 @@ func _physics_process(delta: float) -> void:
 func _steer(point: Vector3, speed: float, slack := 0.0) -> Vector3:
 	if NavigationServer3D.map_get_iteration_id(_agent.get_navigation_map()) == 0:
 		return Vector3.ZERO  # The navigation map isn't ready on the first frames.
-	var lost := _agent.is_navigation_finished() and _flat(point - global_position).length() > CLOSE * 2.0
+	_search_wait -= get_physics_process_delta_time()
+	var lost := _search_wait <= 0.0 and _agent.is_navigation_finished() and _flat(point - global_position).length() > CLOSE * 2.0
+	if lost:
+		_search_wait = randf_range(0.4, 0.7)  # A search across the island is too slow to repeat every frame.
 	if not _has_path or lost or _agent.target_position.distance_to(point) > slack:
+		if not _may_search():
+			return _flat(velocity)  # Keep going the same way for a moment.
+		var began := Time.get_ticks_usec()
 		_agent.target_position = point
 		_has_path = true
+		_agent.get_next_path_position()  # This does the search.
+		_search_time += Time.get_ticks_usec() - began
 	var next := _agent.get_next_path_position()
 	# Paths can float a meter above a slope and the agent measures in 3D, so without this
 	# units would stop right under a point they can never reach.
@@ -156,6 +170,15 @@ func _steer(point: Vector3, speed: float, slack := 0.0) -> Vector3:
 	if _flat(point - global_position).length() < CLOSE:
 		next = point  # The path counts as finished a little early, so walk the last bit directly.
 	return _flat(next - global_position).normalized() * speed * _world.speed_at(global_position)
+
+
+## Finding a way takes a while, so when a whole army gets an order they take turns.
+static func _may_search() -> bool:
+	var now := Engine.get_physics_frames()
+	if now != _search_frame:
+		_search_frame = now
+		_search_time = 0
+	return _search_time < SEARCH_BUDGET
 
 
 ## True once when a unit that wants to move has barely moved for a while.

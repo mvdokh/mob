@@ -60,9 +60,9 @@ func case_places_sound_different() -> void:
 	check(sounds._closeness_to_sea(Vector3.ZERO) < sounds._closeness_to_sea(shore), "and quieter at home")
 	check(site.beacon._crackle.playing, "your fire crackles")
 	check(not site.outposts[0]._crackle.playing, "a cold one doesn't")
-	await tap(KEY_M)
-	check(AudioServer.is_bus_mute(0), "M mutes")
-	await tap(KEY_M)
+	await tap(KEY_N)
+	check(AudioServer.is_bus_mute(0), "N mutes")
+	await tap(KEY_N)
 	check(not AudioServer.is_bus_mute(0), "and unmutes")
 
 
@@ -101,6 +101,8 @@ func case_bodies_bend() -> void:
 	w.go_to(world.walkable_point(Vector3(0, 0, 5)))
 	await until(func() -> bool: return w.order == Worker.Order.HOLD, 10)
 	w.dismiss()
+	w._idle = Puppet.Act.SIT  # One of a few things they might do.
+	w._pastime_ends = Engine.get_physics_frames() + 9999
 	await until(func() -> bool: return body.act == Puppet.Act.SIT, 8)
 	await frames(60)
 	check(body._upper.position.y < 0.3, "people sit down by the fire")

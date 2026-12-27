@@ -221,3 +221,39 @@ for at, level in ((6.5, 0.5), (17.0, 0.3)):  # An owl, far off.
         hoot = room(hoot * np.sin(np.pi * s) ** 0.7, 0.7, 0.35)
         add_wrapped(night, hoot * level, at + offset)
 save("night", night, 0.35)
+
+# --- Tools and guns ---
+
+
+def bang(length, body, crack, rumble):
+    """A shot: a sharp crack, a thump, and an echo off the hills."""
+    t = seconds(length)
+    air = rng.standard_normal(len(t))
+    sharp = air * np.exp(-t / crack)
+    low = np.convolve(air, np.ones(24) / 24, "same") * np.exp(-t / body) * 5
+    thump = np.sin(2 * np.pi * np.cumsum(150 * np.exp(-t * 18) + 45) / RATE) * np.exp(-t / (body * 1.2)) * 1.4
+    far = np.convolve(air, np.ones(60) / 60, "same") * np.exp(-t / rumble) * np.clip(t / 0.09, 0, 1) * 2.2
+    return fade(np.tanh((sharp + low + thump + far) * 1.3), 0.0005, 0.08)
+
+
+save("pistol", bang(0.9, 0.045, 0.012, 0.20), 0.75)
+save("rifle", bang(1.6, 0.075, 0.018, 0.42), 0.9)
+save("shotgun", bang(1.3, 0.110, 0.030, 0.30), 0.9)
+t = seconds(0.35)
+save("bow", fade(np.sin(2 * np.pi * np.cumsum(210 - 90 * t / t[-1]) / RATE) * np.exp(-t / 0.05) + 0.35 * rng.standard_normal(len(t)) * np.exp(-t / 0.03), 0.001, 0.05), 0.5)
+t = seconds(0.12)
+click = np.sin(2 * np.pi * 2300 * t) * np.exp(-t / 0.006) + 0.5 * np.sin(2 * np.pi * 1200 * t) * np.exp(-t / 0.012)
+save("empty", fade(click, 0.0005, 0.03), 0.4)
+two = np.zeros(int(0.22 * RATE))
+two[:len(click)] += click
+two[int(0.09 * RATE):int(0.09 * RATE) + len(click)] += click * 0.8
+save("load", two, 0.35)
+save("take", tune([392, 587], 0.06, 0.28, 0.07), 0.45)
+t = seconds(0.30)
+ping = sum(np.sin(2 * np.pi * f * t) * np.exp(-t / d) for f, d in ((2150, 0.05), (3420, 0.03), (980, 0.02)))
+save("mine", fade(ping + 0.8 * rng.standard_normal(len(t)) * np.exp(-t / 0.012), 0.0005, 0.05), 0.5)
+L = 5.0
+t = seconds(L)
+roll = np.convolve(rng.standard_normal(len(t)), np.ones(90) / 90, "same") * 6
+shape = np.clip(t / 0.25, 0, 1) * np.exp(-t / 1.5) * (0.65 + 0.35 * np.sin(2 * np.pi * 1.7 * t + 1.0) * np.sin(2 * np.pi * 0.6 * t))
+save("thunder", fade(np.convolve(roll, np.ones(12) / 12, "same") * shape, 0.02, 0.8), 0.8)

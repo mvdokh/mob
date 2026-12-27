@@ -6,7 +6,8 @@ extends Node3D
 const GRASS_STEP := 0.5            ## Meters between tufts.
 const GRASS_BLOCK := 14            ## Tufts per side of one block, so blocks behind you aren't drawn.
 const GRASS_BLOCKS := 8
-const CLEAR_SIDE := 512            ## Pixels per side of the map of places without grass.
+const BLADES := 17
+const CLEAR_SIDE := 1024           ## Pixels per side of the map of places without grass.
 const GRASS: Array[float] = [1.0, 0.7, 0.45, 0.9]  ## How much grows, by biome.
 const CONIFERS: Array[float] = [0.2, 0.75, 0.95, 0.3]  ## The share of firs, by biome.
 
@@ -80,12 +81,12 @@ func _tuft() -> Mesh:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 11
-	for i in 9:
-		var angle := TAU * i / 9.0 + rng.randf()
+	for i in BLADES:
+		var angle := TAU * i / BLADES * 2.0 + rng.randf()
 		var out := Vector3(cos(angle), 0, sin(angle))
-		var side := Vector3(-out.z, 0, out.x) * 0.022
-		var root := out * rng.randf_range(0.02, 0.27)
-		var height := rng.randf_range(0.12, 0.27)
+		var side := Vector3(-out.z, 0, out.x) * rng.randf_range(0.009, 0.015)
+		var root := out * rng.randf_range(0.02, 0.30)
+		var height := rng.randf_range(0.10, 0.30)
 		var middle := root + out * 0.05 + Vector3.UP * height * 0.55
 		var top := root + out * rng.randf_range(0.05, 0.14) + Vector3.UP * height
 		for corner: Array in [

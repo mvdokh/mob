@@ -5,6 +5,7 @@ class_name Shapes
 static func material(color: Color, glow := false, grain := true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
+	m.set_meta("color", color)
 	m.roughness = 1.0
 	if glow:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -15,14 +16,38 @@ static func material(color: Color, glow := false, grain := true) -> StandardMate
 	return m
 
 
-## Fine shading and bumps, projected from three sides, so plain shapes don't look like plastic.
+## Wood, steel or stone, going by the color. The pictures are projected from three sides, so
+## no shape needs its own layout.
 static func _add_grain(m: StandardMaterial3D) -> void:
+	var color := m.albedo_color
+	if color.s < 0.16 and color.b >= color.r and color.v > 0.5:
+		m.metallic = 0.75
+		m.roughness = 0.36
+		return
+	if color.v > 0.76 and color.s < 0.5:
+		return  # Skin and linen are smooth.
+	var is_wood := color.s >= 0.16 and (color.h < 0.17 or color.h > 0.97)
+	_cover(m, "wood" if is_wood else "grain", 1.0 if is_wood else 0.9)
+
+
+static func _cover(m: StandardMaterial3D, picture: String, scale: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	m.uv1_triplanar = true
-	m.uv1_scale = Vector3.ONE * 0.8
-	m.albedo_texture = Textures.grain()
-	m.normal_enabled = Textures.bumps() != null
-	m.normal_texture = Textures.bumps()
-	m.normal_scale = 0.8
+	m.uv1_scale = Vector3.ONE * scale
+	m.albedo_color = Color(m.albedo_color.r * 1.16, m.albedo_color.g * 1.16, m.albedo_color.b * 1.16, m.albedo_color.a)
+	m.albedo_texture = load("res://textures/%s.webp" % picture)
+	m.normal_enabled = true
+	m.normal_texture = load("res://textures/%s_bumps.webp" % picture)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+## Walls laid from blocks of stone.
+static func masonry(color: Color) -> StandardMaterial3D:
+	var m := material(color, false, false)
+	_cover(m, "masonry", 0.42)
+	m.set_meta("keep", true)
+	return m
 
 
 ## Cloth only has small bumps.
@@ -37,7 +62,7 @@ static func add_weave(m: StandardMaterial3D) -> void:
 static func box(parent: Node3D, size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
 	var mesh := BoxMesh.new()
 	mesh.size = size
-	return _add(parent, mesh, at, material(color))
+	return add(parent, mesh, at, material(color))
 
 
 static func cylinder(parent: Node3D, top: float, bottom: float, height: float, at: Vector3, color: Color, glow := false) -> MeshInstance3D:
@@ -47,7 +72,7 @@ static func cylinder(parent: Node3D, top: float, bottom: float, height: float, a
 	mesh.height = height
 	mesh.radial_segments = 8
 	mesh.rings = 1
-	return _add(parent, mesh, at, material(color, glow))
+	return add(parent, mesh, at, material(color, glow))
 
 
 ## Flames on a few cards that always face you, with sparks rising out of them.
@@ -63,7 +88,7 @@ static func fire(parent: Node3D, colors: Array[Color]) -> void:
 		flame.set_shader_parameter("inner", colors[1])
 		flame.set_shader_parameter("seed", i * 0.37 + randf())
 		flame.render_priority = i
-		var instance := _add(parent, card, Vector3((i - 1) * 0.22, -0.12, (i % 2) * 0.2), flame)
+		var instance := add(parent, card, Vector3((i - 1) * 0.22, -0.12, (i % 2) * 0.2), flame)
 		instance.custom_aabb = AABB(Vector3(-1.5, 0, -1.5), Vector3(3, 3.5, 3))
 	var sparks := CPUParticles3D.new()
 	sparks.amount = 14
@@ -95,7 +120,7 @@ static func window(parent: Node3D, size: Vector3, at: Vector3, glow := 1.6) -> M
 	var paint := ShaderMaterial.new()
 	paint.shader = preload("res://shaders/window.gdshader")
 	paint.set_shader_parameter("glow", glow)
-	return _add(parent, mesh, at, paint)
+	return add(parent, mesh, at, paint)
 
 
 ## Cloth you can make out from far away, even at night.
@@ -183,10 +208,44 @@ static func popup(parent: Node3D, text: String, at: Vector3, color: Color) -> vo
 	tween.tween_callback(label.queue_free)
 
 
-static func _add(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, mat: Material) -> MeshInstance3D:
+static func add(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, mat: Material) -> MeshInstance3D:
 	mesh.material = mat
 	var instance := MeshInstance3D.new()
 	instance.mesh = mesh
 	instance.position = at
 	parent.add_child(instance)
 	return instance
+
+
+## Joins all plain shapes under `parent` into one mesh per color, so a detailed building
+## costs no more to draw than a few boxes. Anything that glows or moves stays separate.
+static func merge(parent: Node3D) -> void:
+	var groups := {}  # A color, or a whole material for special ones.
+	var done: Array[MeshInstance3D] = []
+	for part: MeshInstance3D in parent.find_children("*", "MeshInstance3D", true, false):
+		var mesh := part.mesh as PrimitiveMesh
+		var paint := mesh.material as StandardMaterial3D if mesh else null
+		if not paint or paint.emission_enabled or paint.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or part.get_child_count() > 0:
+			continue
+		var key: Variant = paint if paint.has_meta("keep") else paint.get_meta("color", paint.albedo_color)
+		if not groups.has(key):
+			groups[key] = SurfaceTool.new()
+			groups[key].begin(Mesh.PRIMITIVE_TRIANGLES)
+		groups[key].append_from(mesh, 0, _place_in(part, parent))
+		done.append(part)
+	for part in done:
+		part.get_parent().remove_child(part)
+		part.free()
+	for key: Variant in groups:
+		var joined := MeshInstance3D.new()
+		groups[key].set_material(key if key is Material else material(key))
+		joined.mesh = groups[key].commit()
+		parent.add_child(joined)
+
+
+static func _place_in(node: Node3D, root: Node3D) -> Transform3D:
+	var place := Transform3D.IDENTITY
+	while node != root:
+		place = node.transform * place
+		node = node.get_parent_node_3d()
+	return place

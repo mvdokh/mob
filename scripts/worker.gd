@@ -12,6 +12,8 @@ const SPEED := 5.0
 const STROLL_SPEED := 1.8
 const CATCH_UP_SPEED := 9.0       ## Slightly faster than your sprint, so followers never get lost.
 const CATCH_UP_DISTANCE := 6.0
+const MARCH_SPEED := 7.5          ## With a long way to go and nobody to fight.
+const MARCH_DISTANCE := 30.0
 const ARRIVE_DISTANCE := 0.35
 const POST_SLACK := 1.0           ## Small shifts are ignored, so nobody fidgets.
 const CROWDED_DISTANCE := 1.6     ## Close enough to stop if someone is standing on the spot.
@@ -24,9 +26,13 @@ const LINGER := 12.0              ## After an attack, how long they wait for ano
 const SHOOT_RANGE := 22.0
 const SHOOT_DAMAGE := 2
 const SHOOT_INTERVAL := 1.6
+const RIFLE_RANGE := 16.0
+const RIFLE_DAMAGE := 3
+const RIFLE_INTERVAL := 2.8
 const RALLY_HASTE := 0.65
 const CHOP_TIME := 4.0
-const LOAD := 2                   ## Supplies in one bundle of wood or stone.
+const LOAD := 2                   ## Supplies in one bundle of wood or stone,
+const BIG_LOAD := 3               ## and with good axes.
 const GATHER_REACH := 1.3
 const DROP_REACH := 4.8           ## How near the fire a bundle has to come.
 const TUNICS: Array[Color] = [
@@ -42,6 +48,7 @@ var target := Vector3.ZERO        ## Where this worker is heading, or the post t
 var station: Station              ## Where they work, or are on their way to work.
 var site: Site
 var armed := false
+var has_rifle := false            ## Shoots from a distance, and still has the spear up close.
 var perched := false              ## Up in a tower: can shoot, can't be reached.
 var rallied := false              ## You're close by, so they fight faster.
 var next_stroll := 0.0            ## When the foreman may send them wandering again.
@@ -61,6 +68,12 @@ var _prey: Node3D                 ## Who, or which red fire, they were told to a
 var _spot := Vector3.ZERO         ## The tree or rock they gather from.
 var _chop_left := 0.0
 var _linger := 0.0
+var _idle := Puppet.Act.SIT
+var _pastime_ends := 0
+var _partner: Worker              ## Who they're chatting with.
+var _is_rock := false             ## What they gather from is a rock, not a tree.
+var _next_look := 0
+var _sees_foe := false
 var _color: Color = TUNICS.pick_random()
 
 @onready var _ring: MeshInstance3D = $Ring
@@ -112,6 +125,7 @@ func hold() -> void:
 func gather(spot: Vector3) -> void:
 	_leave_station()
 	_spot = spot
+	_is_rock = _world.plan.rocks.has(spot)
 	target = _world.walkable_point(spot.move_toward(Vector3.ZERO, 1.0))
 	_chop_left = CHOP_TIME
 	_set_order(Order.GATHER)
@@ -142,12 +156,28 @@ func arm() -> void:
 	dismiss()
 
 
+func take_rifle() -> void:
+	has_rifle = true
+	_think_wait = 0.0
+
+
 ## A little hop and a wave, so you can see from a distance that the order landed.
 func acknowledge() -> void:
 	_body.wave()
 	_restart_action()
 	_action.tween_property(_body, "position:y", 0.10, 0.09).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 	_action.tween_property(_body, "position:y", 0.0, 0.12).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+
+
+## You took them along to another fire.
+func bring_to(spot: Vector3) -> void:
+	global_position = spot
+	velocity = Vector3.ZERO
+	_has_path = false
+	if order != Order.FOLLOW:
+		target = spot
+		_set_order(Order.HOLD)
+		auto = false
 
 
 func cheer() -> void:
@@ -225,7 +255,7 @@ func _leave_station() -> void:
 func _choose_foe() -> void:
 	match order:
 		Order.GO:
-			foe = closest_in(&"raiders", global_position, CHARGE_RADIUS) if armed and gait != Gait.FLEE else null
+			foe = closest_in(&"raiders", global_position, RIFLE_RANGE * 0.6 if has_rifle else CHARGE_RADIUS) if armed and gait != Gait.FLEE else null
 		Order.WORK:
 			foe = closest_in(&"raiders", global_position, SHOOT_RANGE if perched else REACH)
 		Order.GATHER:
@@ -235,7 +265,7 @@ func _choose_foe() -> void:
 				_prey = closest_in(&"raiders", global_position, HUNT_RADIUS)
 			if not _prey:
 				_prey = site.nearest_red_fire(global_position, HUNT_RADIUS)
-			foe = closest_in(&"raiders", global_position, STORM_RADIUS)
+			foe = closest_in(&"raiders", global_position, RIFLE_RANGE if has_rifle else STORM_RADIUS)
 			if not foe:
 				foe = _prey
 			if not foe:
@@ -243,7 +273,7 @@ func _choose_foe() -> void:
 				_set_order(Order.HOLD)
 				_linger = 0.0 if auto else LINGER
 		_:
-			var radius := ARMED_GUARD_RADIUS if armed else (REACH if auto else GUARD_RADIUS)
+			var radius := RIFLE_RANGE if has_rifle else ARMED_GUARD_RADIUS if armed else (REACH if auto else GUARD_RADIUS)
 			foe = closest_in(&"raiders", target if armed or not auto else global_position, radius)
 
 
@@ -274,10 +304,14 @@ func _wanted_velocity(delta: float) -> Vector3:
 			_planted = true
 			_strike(foe)
 			return Vector3.ZERO
+		if has_rifle and foe is Unit and _flat(foe.global_position - global_position).length() < RIFLE_RANGE and _can_hit(foe):
+			_planted = true
+			_fire_rifle(foe)
+			return Vector3.ZERO
 		_planted = false
 		if _just_got_stuck(delta):
 			_squeeze_time = SQUEEZE_TIME
-		return _steer(foe.global_position, SPEED, 0.5)
+		return _steer(foe.global_position, _pace(_flat(foe.global_position - global_position).length()), 0.5)
 	if order == Order.WORK:
 		return Vector3.ZERO
 	if order == Order.GATHER:
@@ -300,12 +334,16 @@ func _wanted_velocity(delta: float) -> Vector3:
 		if not _moving:
 			return Vector3.ZERO
 		_planted = false
-	var top_speed := SPEED
+	var top_speed := _pace(distance)
 	if order == Order.FOLLOW and distance > CATCH_UP_DISTANCE:
 		top_speed = CATCH_UP_SPEED
 	elif gait == Gait.STROLL:
 		top_speed = STROLL_SPEED
 	return _steer(target, minf(top_speed, maxf(distance * 4.0, 1.0)))
+
+
+func _pace(distance: float) -> float:
+	return MARCH_SPEED if distance > MARCH_DISTANCE and gait == Gait.RUN else SPEED
 
 
 func _arrive() -> void:
@@ -323,8 +361,9 @@ func _arrive() -> void:
 func _gather(delta: float) -> Vector3:
 	if _body.carrying:
 		if _flat(site.beacon.global_position - global_position).length() < DROP_REACH:
-			site.earn(LOAD)
-			Shapes.popup(get_parent(), "+%d" % LOAD, global_position + Vector3.UP * 2.0, ACCENT)
+			var amount := BIG_LOAD if site.has_tools(Items.Kind.AXES) else LOAD
+			site.earn(amount)
+			Shapes.popup(get_parent(), "+%d" % amount, global_position + Vector3.UP * 2.0, ACCENT)
 			gather(_spot)
 			return Vector3.ZERO
 	elif distance_to_target() < GATHER_REACH:
@@ -367,6 +406,28 @@ func _shoot(raider: Unit) -> void:
 	raider.take_damage(SHOOT_DAMAGE)
 
 
+## Nothing solid in the way. Checked a few times a second, since it's asked every frame.
+func _can_hit(raider: Unit) -> bool:
+	if Engine.get_physics_frames() >= _next_look:
+		_next_look = Engine.get_physics_frames() + 15 + randi() % 8
+		var query := PhysicsRayQueryParameters3D.create(aim_center() + Vector3.UP * 0.4, raider.aim_center(), World.LAYER | World.PROP_LAYER | Station.SOLID_LAYER)
+		_sees_foe = get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+	return _sees_foe
+
+
+func _fire_rifle(raider: Unit) -> void:
+	face(raider.global_position)
+	if _cooldown > 0.0:
+		return
+	_cooldown = RIFLE_INTERVAL * _haste() * randf_range(0.9, 1.1)
+	_body.strike()
+	var muzzle := global_position + Vector3.UP * 1.42 - _body.global_basis.z * 0.9
+	Sounds.play("rifle", muzzle, -7.0, 14.0)
+	Shots.flash(get_parent(), muzzle, 0.6)
+	Shots.tracer(get_parent(), muzzle, raider.aim_center(), false)
+	raider.take_damage(RIFLE_DAMAGE)
+
+
 func _on_velocity_computed(safe_velocity: Vector3) -> void:
 	if not perched:
 		super(safe_velocity)
@@ -385,19 +446,24 @@ func _update_pose() -> void:
 	_body.dress(station is Farm, armed)
 	_body.tool = _pick_tool()
 	_body.act = _pick_act()
+	_body.partner = _partner if _body.act == Puppet.Act.TALK else null
 
 
 func _pick_tool() -> Puppet.Tool:
 	if perched:
 		return Puppet.Tool.BOW
+	if has_rifle:
+		return Puppet.Tool.RIFLE
 	if armed:
 		return Puppet.Tool.SPEAR
+	if station is Outpost:
+		return Puppet.Tool.NONE
 	if station and not station.built:
 		return Puppet.Tool.HAMMER
 	if station is Farm:
 		return Puppet.Tool.HOE
 	if order == Order.GATHER and not _body.carrying:
-		return Puppet.Tool.AXE
+		return Puppet.Tool.PICKAXE if _is_rock else Puppet.Tool.AXE
 	return Puppet.Tool.NONE
 
 
@@ -405,18 +471,59 @@ func _pick_act() -> Puppet.Act:
 	if gait == Gait.FLEE and order == Order.GO:
 		return Puppet.Act.NONE if armed else Puppet.Act.SCARED
 	if foe:
-		return Puppet.Act.AIM if perched else Puppet.Act.READY
+		if perched:
+			return Puppet.Act.AIM
+		return Puppet.Act.SHOOT if has_rifle and _planted and _flat(foe.global_position - global_position).length() > REACH else Puppet.Act.READY
 	match order:
 		Order.WORK:
 			return station.act()
 		Order.GATHER:
-			return Puppet.Act.CHOP if not _body.carrying and distance_to_target() < GATHER_REACH else Puppet.Act.NONE
+			if _body.carrying or distance_to_target() >= GATHER_REACH:
+				return Puppet.Act.NONE
+			return Puppet.Act.MINE if _is_rock else Puppet.Act.CHOP
 		Order.ATTACK:
 			return Puppet.Act.READY
 		Order.HOLD:
-			if auto and not armed and _flat(global_position).length() < 9.0:
-				return Puppet.Act.SIT
+			if auto and _body.speed < 0.3:
+				return _pastime()
 	return Puppet.Act.NONE
+
+
+## What people do with nothing to do: sit by the fire, warm their hands, stretch, look out
+## over the land, or chat with whoever is next to them.
+func _pastime() -> Puppet.Act:
+	var now := Engine.get_physics_frames()
+	if now < _pastime_ends and (_idle != Puppet.Act.TALK or _is_company(_partner)):
+		return _idle
+	_pastime_ends = now + randi_range(6, 16) * Engine.physics_ticks_per_second
+	var by_fire := _flat(global_position - site.beacon.global_position).length() < 9.0
+	_partner = null
+	if randf() < 0.45:
+		for other: Worker in get_tree().get_nodes_in_group(&"workers"):
+			if other != self and _is_company(other):
+				_partner = other
+				break
+	if _partner:
+		_idle = Puppet.Act.TALK
+		face(_partner.global_position)
+		if _partner._idle != Puppet.Act.TALK:  # The other one joins in.
+			_partner._partner = self
+			_partner._idle = Puppet.Act.TALK
+			_partner._pastime_ends = _pastime_ends
+			_partner.face(global_position)
+		return _idle
+	if by_fire:
+		face(site.beacon.global_position)
+	if armed:
+		_idle = [Puppet.Act.WATCH, Puppet.Act.WATCH, Puppet.Act.STRETCH, Puppet.Act.NONE].pick_random()
+	else:
+		_idle = [Puppet.Act.SIT, Puppet.Act.SIT, Puppet.Act.SIT, Puppet.Act.WARM, Puppet.Act.STRETCH].pick_random() if by_fire else Puppet.Act.STRETCH
+	return _idle
+
+
+func _is_company(other: Worker) -> bool:
+	return is_instance_valid(other) and not other.dead and other.auto and not other.foe and not other.perched \
+			and other.order == Order.HOLD and _flat(other.global_position - global_position).length() < 2.8
 
 
 func _refresh_look() -> void:

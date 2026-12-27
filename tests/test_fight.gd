@@ -31,9 +31,9 @@ func case_you_hit_raiders() -> void:
 	var raider := spawn_raider(Vector3(20, 0.1, 17.8))
 	aim_at(raider.aim_center())
 	await click(MOUSE_BUTTON_LEFT)
-	check(raider.health == raider.max_health - Player.DAMAGE, "a click hits, %d health left" % raider.health)
+	check(raider.health == raider.max_health - Player.STATS[Items.Kind.SPEAR].damage, "a click hits, %d health left" % raider.health)
 	await click(MOUSE_BUTTON_LEFT)
-	check(raider.health == raider.max_health - Player.DAMAGE, "but not twice at once")
+	check(raider.health == raider.max_health - Player.STATS[Items.Kind.SPEAR].damage, "but not twice at once")
 	player.rotation.y += PI
 	await frames(40)
 	var before := raider.health

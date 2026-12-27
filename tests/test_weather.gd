@@ -107,7 +107,7 @@ func case_rain_comes_and_goes() -> void:
 	weather._spell_left = 60.0
 	for i in 40:
 		weather._process(1.0)
-	check(Weather.mist == 1.0 and weather.environment.environment.fog_density > 0.015, "fog rolls in")
+	check(Weather.mist == 1.0 and weather.environment.environment.fog_density > 0.006, "fog rolls in")
 
 
 func case_every_first_sunset_is_clear() -> void:

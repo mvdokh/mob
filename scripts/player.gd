@@ -4,9 +4,13 @@ extends CharacterBody3D
 ## Raiders can knock you out, which costs you a few seconds and wakes you at home.
 
 signal knocked_out
+signal refused(text: String)       ## Why something in your hands didn't work.
+signal collected(item: int)
+signal traveled
 
 const WALK_SPEED := 5.0
 const SPRINT_SPEED := 8.0
+const BOOTS_SPEED := 10.5
 const ACCELERATION := 45.0
 const GRAVITY := 20.0
 const MAX_PITCH := deg_to_rad(85)
@@ -14,12 +18,45 @@ const MAX_HEALTH := 14
 const RECOVER_AFTER := 4.0         ## Seconds without being hit before you start to heal.
 const RECOVER_INTERVAL := 0.4
 const OUT_TIME := 3.0
-const DAMAGE := 3
-const SWING_INTERVAL := 0.5
 const SWING_REACH := 3.0
 const SWING_ANGLE := deg_to_rad(45)  ## How far to the side a raider can be.
 const FIRE_REACH := 3.6
-const SPEAR_AT := Vector3(0.38, -0.36, -0.5)
+const BUTT_DAMAGE := 2             ## Hitting someone with a gun instead of firing it.
+const NATURE_REACH := 3.0
+const HITS_PER_LOAD := 3           ## Hits on a tree or rock for each bundle of supplies.
+const BUILD_PER_HIT := 0.2
+const MEND_PER_HIT := 4
+const REFILL_REACH := 7.0          ## The spear rack at home also refills your bullets,
+const REFILL_TO := 12              ## up to this many.
+const REFILL_TIME := 0.5
+const FIGHT_TIME := 5.0            ## How long free fighters nearby keep helping you.
+const ZOOM_FOV := 16.0
+const DANGER := 24.0               ## No slipping away with raiders this close.
+const COMPANY := 40.0              ## Whoever follows you, or is selected, comes along from this near.
+## For each thing you can hold: damage, seconds between uses, and for whatever shoots, its
+## range, how many shots at once, and how far they spread.
+const STATS := {
+	Items.Kind.SPEAR: {damage = 3, wait = 0.5},
+	Items.Kind.AXE: {damage = 5, wait = 0.7},
+	Items.Kind.PICKAXE: {damage = 4, wait = 0.7},
+	Items.Kind.HAMMER: {damage = 3, wait = 0.5},
+	Items.Kind.BOW: {damage = 5, wait = 0.95, reach = 55.0, shots = 1, spread = 0.0, sound = "bow"},
+	Items.Kind.PISTOL: {damage = 5, wait = 0.42, reach = 45.0, shots = 1, spread = 0.010, sound = "pistol"},
+	Items.Kind.RIFLE: {damage = 14, wait = 1.5, reach = 140.0, shots = 1, spread = 0.0, sound = "rifle"},
+	Items.Kind.SHOTGUN: {damage = 3, wait = 1.0, reach = 20.0, shots = 7, spread = 0.075, sound = "shotgun"},
+}
+## Where each one is held in front of you, and how it's turned.
+const HOLDS := {
+	Items.Kind.SPEAR: [Vector3(0.34, -0.33, -0.42), Vector3(0.06, 0.07, 0.0)],
+	Items.Kind.AXE: [Vector3(0.36, -0.44, -0.55), Vector3(0.95, 0.22, 0.12)],
+	Items.Kind.PICKAXE: [Vector3(0.36, -0.46, -0.58), Vector3(0.90, 0.22, 0.12)],
+	Items.Kind.HAMMER: [Vector3(0.34, -0.36, -0.55), Vector3(0.85, 0.20, 0.10)],
+	Items.Kind.BOW: [Vector3(0.20, -0.20, -0.62), Vector3(0.0, 0.05, -0.38)],
+	Items.Kind.PISTOL: [Vector3(0.22, -0.21, -0.50), Vector3(0.0, 0.03, 0.0)],
+	Items.Kind.RIFLE: [Vector3(0.19, -0.22, -0.34), Vector3(0.0, 0.03, 0.0)],
+	Items.Kind.SHOTGUN: [Vector3(0.19, -0.22, -0.34), Vector3(0.0, 0.03, 0.0)],
+}
+const CHOPPERS: Array[int] = [Items.Kind.AXE, Items.Kind.PICKAXE, Items.Kind.HAMMER]
 const TORCH_AT := Vector3(-0.50, -0.43, -0.85)
 const SHORE_LOOKAHEAD: Array[float] = [0.8, 1.6, 2.4]
 
@@ -29,32 +66,39 @@ const SHORE_LOOKAHEAD: Array[float] = [0.8, 1.6, 2.4]
 
 var health := MAX_HEALTH
 var down := false                  ## Knocked out.
+var owned: Array[int] = [Items.Kind.SPEAR]
+var tool: int = Items.Kind.SPEAR   ## What's in your hands.
+var bullets := 0
+var mouse_speed := 1.0             ## From the settings.
+var view := 62.0                   ## The camera's angle when not zoomed in.
 
 var _cooldown := 0.0
+var _resting: Dictionary[int, int] = {}  ## When each tool you put away can be used again.
 var _unhurt_time := 0.0
-var _spear := Node3D.new()
+var _hand := Node3D.new()
+var _model: Node3D
+var _since_use := 10.0
+var _drawn := 1.0                  ## 0 while switching, 1 with the tool up.
+var _sway := Vector2.ZERO
+var _loads := 0                    ## Hits so far on trees and rocks.
+var _refill := 0.0
+var _fight := 0.0
 var _torch: Torch                  ## In your left hand, when it gets dark.
 var _raised := 0.0
-var _thrust: Tween
 var _walked := 0.0                ## Meters since your last footstep.
 var _last_dry := Vector3.ZERO      ## Where to put you back if you slide into deep water.
 
 @onready var camera: Camera3D = $Camera
 @onready var _eye_height := camera.position.y
-@onready var _home := global_position
+@onready var home := global_position
 @onready var _obstacle: NavigationObstacle3D = $Obstacle
 
 
 func _ready() -> void:
 	add_to_group(&"player")
-	camera.add_child(_spear)
-	_spear.position = SPEAR_AT
-	_spear.rotation = Vector3(-PI / 2 + 0.06, 0.07, 0)  # Points forward, a little up and inward.
-	for part: MeshInstance3D in [
-		Shapes.cylinder(_spear, 0.018, 0.022, 1.7, Vector3.ZERO, Color(0.45, 0.34, 0.22)),
-		Shapes.cylinder(_spear, 0.0, 0.05, 0.24, Vector3(0, 0.97, 0), Color(0.85, 0.87, 0.9)),
-	]:
-		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	view = camera.fov
+	camera.add_child(_hand)
+	_show_tool()
 	_torch = Torch.held(camera, 14.0, 1.8, false)
 	_torch.position = TORCH_AT
 	_torch.scale = Vector3.ONE * 0.42
@@ -64,13 +108,18 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_raised = move_toward(_raised, 1.0 if Weather.dark > 0.4 and not down else 0.0, delta * 1.5)
 	_torch.lit = _raised > 0.0
+	_pose_hand(delta)
+	var wanted_fov := ZOOM_FOV if is_zoomed() else view
+	camera.fov = lerpf(camera.fov, wanted_fov, 1.0 - exp(-14.0 * delta))
 	_torch.position = TORCH_AT + Vector3.DOWN * 0.7 * (1.0 - smoothstep(0.0, 1.0, _raised)) + Vector3.UP * 0.012 * sin(_walked * 3.6)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and not down:
-		rotate_y(-event.screen_relative.x * mouse_sensitivity)
-		camera.rotation.x = clampf(camera.rotation.x - event.screen_relative.y * mouse_sensitivity, -MAX_PITCH, MAX_PITCH)
+		var turn: Vector2 = event.screen_relative * mouse_sensitivity * mouse_speed * (camera.fov / view)
+		rotate_y(-turn.x)
+		camera.rotation.x = clampf(camera.rotation.x - turn.y, -MAX_PITCH, MAX_PITCH)
+		_sway = (_sway + turn * 0.35).limit_length(0.09)
 
 
 func _physics_process(delta: float) -> void:
@@ -78,13 +127,15 @@ func _physics_process(delta: float) -> void:
 		return
 	_cooldown -= delta
 	_unhurt_time += delta
+	_fight -= delta
+	_refill_bullets(delta)
 	if health < MAX_HEALTH and _unhurt_time > RECOVER_AFTER + RECOVER_INTERVAL:
 		health += 1
 		_unhurt_time = RECOVER_AFTER
-	if Input.is_action_pressed("select_aimed") and target_in_reach():
+	if Input.is_action_pressed("select_aimed") and (target_in_reach() or tool in CHOPPERS and _since_use < 1.0):
 		swing()  # Hold the button to keep going.
 	var input := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	var speed := (SPRINT_SPEED if Input.is_action_pressed("sprint") else WALK_SPEED) * world.speed_at(global_position)
+	var speed := (sprint_speed() if Input.is_action_pressed("sprint") else WALK_SPEED) * world.speed_at(global_position)
 	var wanted := basis * Vector3(input.x, 0, input.y) * speed
 	var flat := Vector3(velocity.x, 0, velocity.z).move_toward(wanted, ACCELERATION * delta)
 	flat = _stay_ashore(flat)
@@ -152,19 +203,264 @@ func cold_fire_in_reach() -> Outpost:
 	return fire if to.length() < FIRE_REACH and (-global_basis.z).angle_to(to) < SWING_ANGLE else null
 
 
+func sprint_speed() -> float:
+	return BOOTS_SPEED if Items.Kind.BOOTS in owned else SPRINT_SPEED
+
+
+func is_zoomed() -> bool:
+	return Items.Kind.SPYGLASS in owned and not down and Input.is_physical_key_pressed(KEY_Z)
+
+
+# --- What's in your hands ---
+
+func collect(item: int) -> void:
+	if not item in owned:
+		owned.append(item)
+		owned.sort()
+	if Items.is_gun(item) and bullets < REFILL_TO:
+		bullets = REFILL_TO  # Found loaded, with a few to spare.
+	if Items.is_held(item):
+		hold(item)
+	collected.emit(item)
+
+
+func hold(item: int) -> void:
+	if item in owned and Items.is_held(item) and item != tool:
+		_resting[tool] = Time.get_ticks_msec() + int(_cooldown * 1000)
+		tool = item
+		_cooldown = maxf(0.25, (_resting.get(item, 0) - Time.get_ticks_msec()) / 1000.0)
+		_drawn = 0.0
+		_since_use = 10.0
+		_show_tool()
+
+
+## The next or previous thing you can hold.
+func cycle(step: int) -> void:
+	var held := owned.filter(Items.is_held)
+	hold(held[posmod(held.find(tool) + step, held.size())])
+
+
+## You hit someone, or someone hit you, a moment ago.
+func is_fighting() -> bool:
+	return not down and (_fight > 0.0 or _unhurt_time < 3.0)
+
+
+func just_swung() -> bool:
+	return _since_use < 0.4
+
+
+func has_gun() -> bool:
+	return owned.any(Items.is_gun)
+
+
+## Out of the way on the start screen.
+func show_hand(on: bool) -> void:
+	_hand.visible = on
+
+
+func heal() -> void:
+	if not down:
+		health = MAX_HEALTH
+
+
+## Uses whatever you're holding on whatever is in front of you.
 func swing() -> void:
 	if down or _cooldown > 0.0:
 		return
-	_cooldown = SWING_INTERVAL
-	if _thrust:
-		_thrust.kill()
-	_thrust = create_tween()
-	_thrust.tween_property(_spear, "position", SPEAR_AT + Vector3(-0.14, 0.06, -0.85), 0.07)
-	_thrust.tween_property(_spear, "position", SPEAR_AT, 0.22).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
-	Sounds.play("swing", Vector3.INF, -8.0)
+	var stats: Dictionary = STATS[tool]
 	var target := target_in_reach()
+	if stats.has("shots") and not target is Outpost:
+		if not Items.is_gun(tool) or bullets > 0:
+			_shoot(stats)
+			return
+		if not target:
+			_cooldown = 0.3
+			Sounds.play("empty")
+			refused.emit("No bullets")
+			return
+	_cooldown = stats.wait
+	_since_use = 0.0
+	Sounds.play("swing", Vector3.INF, -8.0)
+	if target is Raider:
+		_fight = FIGHT_TIME
 	if target:
-		target.take_damage(DAMAGE)
+		target.take_damage(BUTT_DAMAGE if stats.has("shots") else stats.damage)
+	elif tool == Items.Kind.AXE:
+		_gather_by_hand(world.plan.trees, "chop", 2)
+	elif tool == Items.Kind.PICKAXE:
+		_gather_by_hand(world.plan.rocks, "mine", 3)
+	elif tool == Items.Kind.HAMMER:
+		_build_by_hand()
+
+
+## Every few hits on a tree or rock bring in some supplies.
+func _gather_by_hand(places: PackedVector3Array, sound: String, amount: int) -> void:
+	for at in places:
+		if not _is_before_you(at, NATURE_REACH):
+			continue
+		Sounds.play(sound, at + Vector3.UP)
+		_loads += 1
+		if _loads % HITS_PER_LOAD == 0:
+			site.earn(amount)
+			Shapes.popup(get_parent(), "+%d" % amount, at + Vector3.UP * 2.0, Worker.ACCENT)
+		return
+
+
+## Hammers on a plot until it's built, or mends one of your fires.
+func _build_by_hand() -> void:
+	for station: Station in site.get_children().filter(func(n: Node) -> bool: return n is Station and not n is Building):
+		if not _is_before_you(station.global_position, station.radius() + 2.2):
+			continue
+		var fire := station as Beacon
+		if not station.built and not fire:
+			if station.build_by_hand(BUILD_PER_HIT):
+				Sounds.play("hammer", station.global_position + Vector3.UP)
+			else:
+				refused.emit("Need %d" % station.price())
+			return
+		if fire and fire.is_lit() and fire.health < fire.full_health:
+			fire.health = mini(fire.full_health, fire.health + MEND_PER_HIT)
+			Sounds.play("hammer", fire.global_position + Vector3.UP)
+			return
+
+
+func _is_before_you(at: Vector3, reach: float) -> bool:
+	var to := at - global_position
+	to.y = 0
+	return to.length() < reach and (-global_basis.z).angle_to(to) < SWING_ANGLE
+
+
+func _shoot(stats: Dictionary) -> void:
+	_cooldown = stats.wait
+	_since_use = 0.0
+	if Items.is_gun(tool):
+		bullets -= 1
+	Sounds.play(stats.sound, Vector3.INF, -3.0)
+	var from := camera.global_position
+	var muzzle := _hand.global_transform * Vector3(0, 0.05, -0.5)
+	for i: int in stats.shots:
+		var off := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * float(stats.spread)
+		var way := (camera.global_basis * Vector3(off.x, off.y, -1.0)).normalized()
+		var end: float = _wall_ahead(from, way, stats.reach)
+		var hit := _raider_along(from, way, end)
+		if hit:
+			end = from.distance_to(hit.aim_center())
+			hit.take_damage(stats.damage)
+			hit.provoke()
+			_fight = FIGHT_TIME
+		if tool == Items.Kind.BOW:
+			Shots.arrow(get_parent(), muzzle, from + way * end)
+		else:
+			Shots.tracer(get_parent(), muzzle, from + way * end, not hit)
+	if tool != Items.Kind.BOW:
+		Shots.flash(get_parent(), muzzle, 1.0)
+		camera.rotation.x = minf(MAX_PITCH, camera.rotation.x + (0.012 if tool == Items.Kind.PISTOL else 0.035))
+
+
+func _wall_ahead(from: Vector3, way: Vector3, reach: float) -> float:
+	var query := PhysicsRayQueryParameters3D.create(from, from + way * reach, World.LAYER | World.PROP_LAYER | Station.SOLID_LAYER)
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	return from.distance_to(hit.position) if hit else reach
+
+
+## The first raider a shot would hit. It gets a little easier with distance.
+func _raider_along(from: Vector3, way: Vector3, reach: float) -> Raider:
+	var best: Raider = null
+	for raider: Raider in get_tree().get_nodes_in_group(&"raiders"):
+		for height: float in [0.35, 0.95, 1.5]:
+			var to := raider.global_position + Vector3.UP * height - from
+			var along := to.dot(way)
+			if along > 0.0 and along < reach and (to - way * along).length() < 0.42 + along * 0.007:
+				best = raider
+				reach = along
+	return best
+
+
+## Whether what you're pointing at is in range of what you're holding.
+func raider_in_sight() -> bool:
+	var stats: Dictionary = STATS[tool]
+	if down or not stats.has("shots"):
+		return false
+	var from := camera.global_position
+	var way := -camera.global_basis.z
+	return _raider_along(from, way, _wall_ahead(from, way, stats.reach)) != null
+
+
+func _refill_bullets(delta: float) -> void:
+	_refill -= delta
+	if _refill > 0.0 or bullets >= REFILL_TO or not has_gun():
+		return
+	_refill = REFILL_TIME
+	var rack := site.get_node_or_null("Armory") as Armory
+	if rack and rack.global_position.distance_to(global_position) < REFILL_REACH:
+		bullets += 1
+		Sounds.play("load", Vector3.INF, -12.0)
+
+
+func _show_tool() -> void:
+	if _model:
+		_model.queue_free()
+	_model = Items.model(_hand, tool)
+	var skin := Color(0.80, 0.61, 0.49)
+	var is_long := tool in [Items.Kind.RIFLE, Items.Kind.SHOTGUN]
+	_add_arm(_model, Vector3(0, -0.03, 0.02), Vector3(0.10, -0.20, 0.45), skin)
+	if is_long or tool == Items.Kind.BOW:
+		_add_arm(_model, Vector3(0, -0.02, -0.30) if is_long else Vector3(0.0, 0.0, 0.14), Vector3(-0.30, -0.28, 0.42), skin)
+	Shapes.merge(_model)
+	for part: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## A fist around the handle, and a sleeve running back toward you.
+func _add_arm(holder: Node3D, at: Vector3, back: Vector3, skin: Color) -> void:
+	var fist := Shapes.box(holder, Vector3(0.075, 0.085, 0.10), at, skin)
+	fist.basis = Basis.looking_at(-back.normalized())
+	for i in 4:
+		var knuckle := Shapes.cylinder(holder, 0.013, 0.013, 0.085, at + Vector3(0, 0.030 - i * 0.022, -0.05), skin.darkened(0.08))
+		knuckle.rotation.z = PI / 2.0
+	var sleeve := Shapes.cylinder(holder, 0.052, 0.068, 0.55, at + back.normalized() * 0.33, Color(0.33, 0.36, 0.30))
+	sleeve.basis = Basis(Quaternion(Vector3.DOWN, back.normalized()))
+
+
+## Swinging, recoil, reloading, and the small movements of walking and looking around.
+func _pose_hand(delta: float) -> void:
+	_since_use += delta
+	_drawn = move_toward(_drawn, 1.0, delta * 4.5)
+	_sway = _sway.lerp(Vector2.ZERO, 1.0 - exp(-9.0 * delta))
+	var at: Vector3 = HOLDS[tool][0]
+	var turn: Vector3 = HOLDS[tool][1]
+	var stats: Dictionary = STATS[tool]
+	var t := _since_use
+	if stats.has("shots"):
+		var kick := exp(-t * 11.0) if t < 1.0 else 0.0
+		at += Vector3(0, 0.02, 0.13) * kick
+		turn.x += (0.10 if tool == Items.Kind.BOW else 0.34) * kick
+		var share: float = clampf((t - 0.25) / maxf(stats.wait - 0.35, 0.01), 0.0, 1.0)
+		if stats.wait > 0.6 and share < 1.0:  # Loading the next one.
+			var tip := sin(PI * share)
+			turn += Vector3(-0.35, 0.10, 0.45) * tip * (0.4 if tool == Items.Kind.BOW else 1.0)
+			at += Vector3(-0.03, -0.09, 0.05) * tip
+	elif tool in CHOPPERS:
+		var up := smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.07, 0.15, t))
+		var struck := smoothstep(0.07, 0.15, t) * (1.0 - smoothstep(0.20, 0.55, t))
+		turn.x += 0.55 * up - 1.35 * struck
+		turn.y += 0.35 * struck
+		at += Vector3(0.04, 0.10, 0.05) * up + Vector3(-0.22, 0.06, -0.28) * struck
+	else:
+		var out := smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(0.07, 0.30, t))
+		at += Vector3(-0.14, 0.06, -0.85) * out
+	var pace := Vector2(velocity.x, velocity.z).length()
+	var step := _walked * 3.6
+	at += Vector3(cos(step * 0.5) * 0.008, sin(step) * 0.010, 0) * clampf(pace / 4.0, 0.0, 1.6)
+	at += Vector3(-_sway.x, _sway.y, 0) + Vector3(0, 0.004 * sin(Time.get_ticks_msec() / 700.0), 0)
+	turn += Vector3(_sway.y, -_sway.x, -_sway.x) * 0.9
+	if pace > 6.0 and t > 0.8:  # Running: the tool comes down and across.
+		turn += Vector3(-0.25, 0.30, 0.10)
+		at += Vector3(-0.02, -0.05, 0.04)
+	at.y -= 0.55 * (1.0 - smoothstep(0.0, 1.0, _drawn))
+	_hand.position = _hand.position.lerp(at, 1.0 - exp(-40.0 * delta))
+	_hand.rotation = _hand.rotation.lerp(turn, 1.0 - exp(-40.0 * delta))
+	_hand.visible = not down and not is_zoomed()
 
 
 func take_damage(amount: int) -> void:
@@ -182,7 +478,7 @@ func _fall() -> void:
 	knocked_out.emit()
 	velocity = Vector3.ZERO
 	_obstacle.velocity = Vector3.ZERO
-	_spear.visible = false
+	_hand.visible = false
 	var fall := create_tween().set_parallel()
 	fall.tween_property(camera, "position:y", 0.35, 0.4).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	fall.tween_property(camera, "rotation:z", 1.2, 0.4)
@@ -191,13 +487,37 @@ func _fall() -> void:
 
 
 func _wake() -> void:
-	global_position = _home
+	global_position = home
 	camera.position.y = _eye_height
 	camera.rotation = Vector3.ZERO
 	rotation.y = 0.0
 	health = MAX_HEALTH
-	_spear.visible = true
+	_hand.visible = true
 	down = false
+
+
+func is_in_danger() -> bool:
+	return get_tree().get_nodes_in_group(&"raiders").any(func(r: Raider) -> bool: return r.global_position.distance_to(global_position) < DANGER)
+
+
+## Straight to one of your fires, with the people around you who follow you or are picked.
+func travel(fire: Beacon, squad: Squad) -> bool:
+	if down or not fire.is_lit() or is_in_danger():
+		refused.emit("Raiders are too close" if is_in_danger() else "")
+		return false
+	var company: Array[Worker] = squad.workers.filter(func(w: Worker) -> bool:
+		return (w.selected or w.order == Worker.Order.FOLLOW) and not w.perched and not w.station and w.global_position.distance_to(global_position) < COMPANY)
+	var way := fire.global_position - global_position
+	way.y = 0.0
+	way = way.normalized() if way.length() > 1.0 else Vector3.FORWARD
+	global_position = world.walkable_point(fire.global_position - way * 6.0) + Vector3.UP * 0.1
+	velocity = Vector3.ZERO
+	_last_dry = global_position
+	var spots := squad.spots_around(global_position, company.size(), 2.0)
+	for i in company.size():
+		company[i].bring_to(spots[i])
+	traveled.emit()
+	return true
 
 
 ## You can wade, but not swim. Slides along the shore instead of stopping dead.

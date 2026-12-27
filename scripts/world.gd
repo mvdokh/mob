@@ -21,6 +21,9 @@ const GROUND_COLORS: Array[Color] = [
 	Color(0.47, 0.54, 0.27), Color(0.31, 0.38, 0.20), Color(0.50, 0.50, 0.37), Color(0.33, 0.35, 0.21),
 ]
 const ROAD := Color(0.55, 0.45, 0.33)
+## How much of each biome's ground is forest floor, and how much is bare earth. The rest is grass.
+const GROUND_KINDS: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.95, 0.05), Vector2(0.15, 0.35), Vector2(0.45, 0.40)]
+const ROAD_KIND := Vector2(0.0, 1.0)
 
 ## Set before loading the scene to choose the land. Otherwise it's a random one.
 static var next_plan: WorldPlan
@@ -92,6 +95,9 @@ func _build_ground() -> void:
 	material.shader = preload("res://shaders/ground.gdshader")
 	material.set_shader_parameter("noise", Textures.noise())
 	material.set_shader_parameter("bumps", Textures.bumps())
+	for picture: String in ["meadow", "forest", "earth", "sand", "rock"]:
+		var slot: String = {"sand": "beach_sand", "rock": "cliff_rock"}.get(picture, picture)
+		material.set_shader_parameter(slot, load("res://textures/%s.webp" % picture))
 	material.set_shader_parameter("sea", plan.sea_level)
 	var squares := plan.side - 1
 	for cz in range(0, squares, CHUNK):
@@ -101,6 +107,7 @@ func _build_ground() -> void:
 			var corners := PackedVector3Array()
 			var normals := PackedVector3Array()
 			var colors := PackedColorArray()
+			var kinds := PackedVector2Array()
 			for iz in range(cz, cz + deep + 1):
 				for ix in range(cx, cx + wide + 1):
 					var i := iz * plan.side + ix
@@ -109,6 +116,7 @@ func _build_ground() -> void:
 					var color := ground_color(i).srgb_to_linear()
 					color.a = 0.0 if plan.biomes[i] == WorldPlan.Biome.MARSH else 1.0  # How sandy its shore is.
 					colors.append(color)
+					kinds.append(ROAD_KIND if plan.roads[i] else GROUND_KINDS[plan.biomes[i]])
 			var order := PackedInt32Array()
 			var faces := PackedVector3Array()
 			for iz in deep:
@@ -122,6 +130,7 @@ func _build_ground() -> void:
 			arrays[Mesh.ARRAY_VERTEX] = corners
 			arrays[Mesh.ARRAY_NORMAL] = normals
 			arrays[Mesh.ARRAY_COLOR] = colors
+			arrays[Mesh.ARRAY_TEX_UV] = kinds
 			arrays[Mesh.ARRAY_INDEX] = order
 			var mesh := ArrayMesh.new()
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -161,11 +170,12 @@ func _build_water() -> void:
 	if plan.sea_level < -500.0:
 		return
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(2400, 2400)
+	mesh.size = Vector2(4400, 4400)  # Home can be well off the middle.
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/water.gdshader")
 	material.set_shader_parameter("waves", Textures.waves())
 	material.set_shader_parameter("noise", Textures.noise())
+	show_heights(material)
 	mesh.material = material
 	var water := MeshInstance3D.new()
 	water.mesh = mesh
@@ -217,6 +227,10 @@ func build_navigation(stations: Array[Station]) -> void:
 	nav.agent_max_climb = 1.0
 	nav.agent_max_slope = 42.0
 	nav.region_min_size = 6.0
+	# Heights may be a little off, since people stay on the real ground anyway. That halves
+	# the size of the map, and with it the time to find a way.
+	nav.detail_sample_distance = 12.0
+	nav.detail_sample_max_error = 2.0
 
 	var source := NavigationMeshSourceGeometryData3D.new()
 	var faces := PackedVector3Array()
@@ -241,6 +255,10 @@ func build_navigation(stations: Array[Station]) -> void:
 			_cut_out(source, station.global_position, station.size)
 		for at in station.blockers():
 			_cut_out(source, at, Stronghold.TENT_SIZE)
+		var parts: Array[AABB] = station.solids() if station is Building else station.walls() if station is Stronghold else ([] as Array[AABB])
+		if parts:
+			for part in parts:
+				_cut_out(source, part.position + Vector3(part.size.x, 0, part.size.z) / 2.0, part.size)
 	for at in plan.huts:
 		_cut_out(source, at, HUT_SIZE)
 	_clear_grass(stations)
@@ -254,6 +272,9 @@ func _clear_grass(stations: Array[Station]) -> void:
 		places.append(_area(station.global_position, station.size, 0.7))
 		for at in station.blockers():
 			places.append(_area(at, Stronghold.TENT_SIZE, 0.2))
+		if station is Stronghold:
+			for wall: AABB in station.walls():
+				places.append(_area(wall.get_center(), wall.size, 0.3))
 	for at in plan.huts:
 		places.append(_area(at, HUT_SIZE, 0.2))
 	_scenery.clear_ground(places)

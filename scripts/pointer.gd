@@ -36,6 +36,11 @@ func _draw_line() -> void:
 		draw_string(font, Vector2(left + 10.0, 140), guide.keys, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
 
 
+	if guide.hint:
+		var wide := font.get_string_size(guide.hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		Icons.number(self, Vector2((size.x - wide) / 2.0, 170), guide.hint, Color(1, 1, 1, 0.75), 15)
+
+
 func _draw_marker() -> void:
 	var center := size / 2.0
 	var behind := camera.is_position_behind(guide.at)
@@ -60,8 +65,10 @@ func _draw_marker() -> void:
 	draw_arc(place, 16.0, 0, TAU, 32, guide.color, 2.5, true)
 	if guide.fire:
 		Icons.flame(self, place, guide.color)
-	else:
+	elif guide.color == Guide.HOT:
 		Icons.cross(self, place, guide.color)
+	else:
+		Icons.house(self, place, guide.color)
 	var text := "%d m" % roundi(camera.global_position.distance_to(guide.at))
 	var width := get_theme_default_font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 	Icons.number(self, place + Vector2(-width / 2.0, 36), text, Color.WHITE, 15)
