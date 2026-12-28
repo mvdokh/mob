@@ -132,9 +132,12 @@ func finish(won: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var fires := site.lit_outposts().size() + (0 if site.beacon.health == 0 else 1)
 	Sounds.play("win" if won else "bad")
-	hud.show_end(won, "%d people     %d %s     %d:%02d\nLand %d" % [
-		squad.workers.size(), fires, "fire" if fires == 1 else "fires",
-		int(seconds / 60.0), int(seconds) % 60, world.plan.land_seed])
+	var best := ""
+	if won:
+		best = "\nNew best time" if Settings.record(seconds) else "\nBest %s" % Settings.clock_text(Settings.best[Settings.difficulty])
+	hud.show_end(won, "%d people     %d %s     %s\nLand %d     %s%s" % [
+		squad.workers.size(), fires, "fire" if fires == 1 else "fires", Settings.clock_text(seconds),
+		world.plan.land_seed, Settings.DIFFICULTIES[Settings.difficulty], best])
 
 
 func restart(same_land: bool) -> void:

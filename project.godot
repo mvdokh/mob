@@ -11,9 +11,13 @@ config_version=5
 [application]
 
 config/name="Mob"
-config/description="Keep your fire lit and put out the red one, on a new land every time."
+config/description="Keep your fire lit and beat the red camps, on a new island every time."
+config/version="1.0.0"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.8")
+boot_splash/bg_color=Color(0.05, 0.07, 0.09, 1)
+boot_splash/image="res://icon.png"
+config/icon="res://icon.png"
 
 [display]
 

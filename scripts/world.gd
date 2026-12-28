@@ -3,6 +3,7 @@ extends Node3D
 ## Turns a WorldPlan into ground you can walk on: terrain, water, trees, collision and
 ## the navigation mesh. Also answers questions about the ground, like its height.
 
+const HOME_GROUND := Vector3(0, 0, 6)  ## Open ground in every village.
 const LAYER := 1
 ## Trees and rocks stop you, your aim and your view. People and raiders only walk around
 ## them, because a unit pushed against a trunk could get stuck there for good.
@@ -263,7 +264,52 @@ func build_navigation(stations: Array[Station]) -> void:
 		_cut_out(source, at, HUT_SIZE)
 	_clear_grass(stations)
 	NavigationServer3D.bake_from_source_geometry_data(nav, source)
+	_drop_islands(nav)
 	_region.navigation_mesh = nav
+
+
+## Some clifftops are flat enough to walk on, but nothing leads up or down. Whoever ended up
+## there could never leave, so only ground that connects to your home counts as walkable.
+func _drop_islands(nav: NavigationMesh) -> void:
+	var corners := nav.get_vertices()
+	var polygons: Array[PackedInt32Array] = []
+	var sides: Dictionary[int, PackedInt32Array] = {}  # Which polygons share each edge.
+	var start := 0
+	var closest := INF
+	for p in nav.get_polygon_count():
+		var polygon := nav.get_polygon(p)
+		polygons.append(polygon)
+		for i in polygon.size():
+			var a := polygon[i]
+			var b := polygon[(i + 1) % polygon.size()]
+			var side := mini(a, b) * corners.size() + maxi(a, b)
+			if sides.has(side):
+				sides[side].append(p)
+			else:
+				sides[side] = PackedInt32Array([p])
+		var distance := corners[polygon[0]].distance_squared_to(HOME_GROUND)
+		if distance < closest:
+			closest = distance
+			start = p
+	var kept := PackedByteArray()
+	kept.resize(polygons.size())
+	kept[start] = 1
+	var open := PackedInt32Array([start])
+	while not open.is_empty():
+		var p := open[-1]
+		open.remove_at(open.size() - 1)
+		var polygon := polygons[p]
+		for i in polygon.size():
+			var a := polygon[i]
+			var b := polygon[(i + 1) % polygon.size()]
+			for next in sides[mini(a, b) * corners.size() + maxi(a, b)]:
+				if not kept[next]:
+					kept[next] = 1
+					open.append(next)
+	nav.clear_polygons()
+	for p in polygons.size():
+		if kept[p]:
+			nav.add_polygon(polygons[p])
 
 
 func _clear_grass(stations: Array[Station]) -> void:

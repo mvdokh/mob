@@ -2,7 +2,7 @@ extends SceneTree
 ## A bot plays one full run and prints how it went. See tests/balance.sh.
 ## Usage: godot --headless --path . --fixed-fps 60 -s tests/balance.gd -- <strategy> <seed>
 ## You fight too when raiders come close. FIGHT=0 makes you only watch. WATCH=1 reports
-## every 30 seconds.
+## every 30 seconds. DIFFICULTY=0 is easy and DIFFICULTY=2 is hard.
 ##
 ## idle     never touches anything, so people only do what they do by themselves
 ## grower   adds people, and nothing else
@@ -37,6 +37,8 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	strategy = args[0]
 	seed(int(args[1]))
+	if OS.get_environment("DIFFICULTY"):
+		Settings.difficulty = int(OS.get_environment("DIFFICULTY")) as Settings.Difficulty
 	root.size = Vector2i(1280, 720)
 	World.next_plan = WorldPlan.generate(int(args[1]))
 	main = load("res://scenes/main.tscn").instantiate()
@@ -79,7 +81,7 @@ func _initialize() -> void:
 			think = THINK_INTERVAL
 			_think()
 	var result := "TIME" if not main.over else "WIN" if site.red_camps().is_empty() else "LOSS"
-	print("%s %s land=%s raids=%d beacon=%d lost=%d people=%d fires=%d red=%d out=%d took=%d trips=%d real=%d minutes=%.1f %s" % [strategy, result, args[1],
+	print("%s %s %s land=%s raids=%d beacon=%d lost=%d people=%d fires=%d red=%d out=%d took=%d trips=%d real=%d minutes=%.1f %s" % [strategy, Settings.DIFFICULTIES[Settings.difficulty], result, args[1],
 		raids.number - 1, site.beacon.health, main.people_lost, squad.workers.size(), site.lit_outposts().size() + 1,
 		site.red_fires().size(), times_down, taken, trips, Time.get_ticks_msec() / 1000, main.seconds / 60, " ".join(marks)])
 	quit()

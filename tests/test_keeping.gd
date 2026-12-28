@@ -168,7 +168,7 @@ func case_broken_save() -> void:
 func case_menu() -> void:
 	SaveGame.on = true
 	await tap(KEY_ESCAPE)
-	check(_buttons() == ["Resume", "New game", "Settings", "Controls", "Quit"], "%s" % [_buttons()])
+	check(_buttons() == ["Resume", "New game", "Difficulty: Normal", "Settings", "Controls", "Quit"], "%s" % [_buttons()])
 	await _press("Settings")
 	check("Back" in _buttons() and not "Resume" in _buttons(), "settings: %s" % [_buttons()])
 	await tap(KEY_ESCAPE)
@@ -186,6 +186,48 @@ func case_menu() -> void:
 	adopt(current_scene)
 	check(not paused and world.plan.land_seed != 4 and not SaveGame.exists(), "then starts on another land, %d" % world.plan.land_seed)
 	SaveGame.forget()
+
+
+func case_difficulty() -> void:
+	var fort: Stronghold = site.camps[-1]
+	var guards: Array[int] = []
+	var raiders: Array[int] = []
+	raids.number = 5
+	await tap(KEY_ESCAPE)
+	for level in ["Normal", "Hard", "Easy"]:
+		check("Difficulty: " + level in _buttons(), "%s" % [_buttons()])
+		guards.append(rival.guards_wanted(fort))
+		raiders.append(raids.strength())
+		await _press("Difficulty: " + level)
+	check(paused and "Difficulty: Normal" in _buttons(), "and around again, still in the menu")
+	check(raiders[2] < raiders[0] and raiders[0] < raiders[1], "raid 5 brings %d, %d on hard, %d on easy" % raiders)
+	check(guards[2] < guards[0] and guards[0] < guards[1], "the fort has %d guards, %d on hard, %d on easy" % guards)
+
+
+func case_easier_halfway() -> void:
+	rival.enabled = true
+	await frames(60)
+	var camp: Stronghold = site.camps[-1]
+	var before := camp.guard_count()
+	Settings.difficulty = Settings.Difficulty.EASY
+	await frames(60)
+	check(camp.guard_count() < before and camp.guard_count() == rival.guards_wanted(camp), "%d guards at a camp far away, then %d" % [before, camp.guard_count()])
+
+
+func case_best_time() -> void:
+	main.seconds = 754.0
+	main.finish(true)
+	var summary: String = hud.get_node("End/Box/Summary").text
+	check("12:34" in summary and "Normal" in summary and "New best time" in summary, summary.replace("\n", " / "))
+	check(not Settings.record(800.0) and Settings.best[1] == 754.0, "a slower one doesn't count")
+	check(Settings.record(700.0) and Settings.best[1] == 700.0, "a faster one does")
+	check(Settings.best[0] == 0.0 and Settings.best[2] == 0.0, "each difficulty has its own")
+	main.over = false
+	main.finish(true)
+	check("Best 11:40" in hud.get_node("End/Box/Summary").text, "and it's shown when you don't beat it")
+	main.over = false
+	main.finish(false)
+	check(not "est" in hud.get_node("End/Box/Summary").text, "never when you lose")
 
 
 func case_settings() -> void:

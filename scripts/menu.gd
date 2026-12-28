@@ -22,6 +22,7 @@ var _pages: Dictionary[String, VBoxContainer] = {}
 var _page := ""
 var _play: Button
 var _new: Button
+var _level: Button
 
 
 func _ready() -> void:
@@ -38,6 +39,7 @@ func _ready() -> void:
 	add_child(shade)
 	_build_main()
 	_build_keys()
+	_add_version()
 	open("main")
 
 
@@ -54,6 +56,7 @@ func refresh() -> void:
 	_play.text = play_text
 	_new.visible = has_run
 	_new.text = "New game"
+	_level.text = "Difficulty: " + Settings.DIFFICULTIES[Settings.difficulty]
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -80,6 +83,10 @@ func _build_main() -> void:
 	var page := _add_page("main", "Mob", 64)
 	_play = _add_button(page, "Play", func() -> void: play_requested.emit())
 	_new = _add_button(page, "New game", _ask_for_new_game)
+	_level = _add_button(page, "", func() -> void:
+		Settings.difficulty = wrapi(Settings.difficulty + 1, 0, Settings.DIFFICULTIES.size()) as Settings.Difficulty
+		settings_changed.emit()
+		refresh())
 	_add_button(page, "Settings", open.bind("settings"))
 	_add_button(page, "Controls", open.bind("keys"))
 	_add_button(page, "Quit", func() -> void: quit_requested.emit())
@@ -124,6 +131,13 @@ func _build_keys() -> void:
 		_add_label(grid, row[0], 18).modulate = Worker.ACCENT
 		_add_label(grid, row[1], 18)
 	_add_button(page, "Back", open.bind("main"))
+
+
+## In the corner, so people can say which one they're playing.
+func _add_version() -> void:
+	var label := _add_label(self, str(ProjectSettings.get_setting("application/config/version")), 15)
+	label.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 20)
+	label.modulate = Color(1, 1, 1, 0.45)
 
 
 # --- Pieces ---

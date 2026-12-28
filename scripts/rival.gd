@@ -54,7 +54,7 @@ func guards_of(fire: Outpost) -> Array[Raider]:
 
 func guards_wanted(fire: Outpost) -> int:
 	if fire is Stronghold:
-		return Stronghold.GUARDS[fire.level] + mini(raids.number - 1, MORE_GUARDS)
+		return Settings.scaled(Stronghold.GUARDS[fire.level]) + mini(raids.number - 1, MORE_GUARDS)
 	return OUTPOST_GUARDS
 
 
@@ -109,6 +109,7 @@ func _look_around() -> void:
 			if not guard.foe:
 				_send_away(guard)
 				fire.asleep += 1
+		fire.asleep = mini(fire.asleep, guards_wanted(fire))  # You may have made it easier.
 	for r: Raider in raids.party():
 		if r.stray and not _is_anyone_near(r.global_position, STRAY_DISTANCE, STRAY_DISTANCE):
 			_send_away(r)

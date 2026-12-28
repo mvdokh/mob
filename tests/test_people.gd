@@ -15,11 +15,16 @@ func case_people_find_work() -> void:
 	foreman.enabled = true
 	for i in 6:
 		squad.settle(Vector3(i, 0, 5))
-	await frames(60 * 35)
-	check(squad.fighters().size() == 6, "half of 12 take up spears: %d" % squad.fighters().size())
-	check(site.get_node("Farm").crew.size() == 3, "the farm is full")
+	# They also search houses, build and call new people, so someone is often between two
+	# jobs. Give them a minute to all be settled at once.
+	var armed := func() -> bool: return squad.fighters().size() == floori(squad.workers.size() / 2.0)
+	var farmed := func() -> bool: return site.get_node("Farm").crew.size() == 3
+	var busy := func() -> bool: return squad.workers.all(func(w: Worker) -> bool: return w.auto and w.doing() != Worker.Doing.FREE)
+	await until(func() -> bool: return armed.call() and farmed.call() and site.get_node("Farm2").built and busy.call(), 60.0)
+	check(armed.call(), "half of %d take up spears: %d" % [squad.workers.size(), squad.fighters().size()])
+	check(farmed.call(), "the farm is full")
 	check(site.get_node("Farm2").built, "they built the second one")
-	check(squad.workers.all(func(w: Worker) -> bool: return w.auto and w.doing() != Worker.Doing.FREE), "and nobody stands around")
+	check(busy.call(), "and nobody stands around")
 	check(squad.fighters().all(func(w: Worker) -> bool: return w.global_position.length() < 20.0), "fighters patrol near home")
 
 

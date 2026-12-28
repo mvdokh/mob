@@ -85,6 +85,45 @@ func _check_routes(seeds: Array) -> void:
 		check(broken.is_empty(), "seed %d: %d outposts, the red camps and %d gathering places can all be walked %s" % [s, site.outposts.size(), world.plan.camps.size(), broken])
 
 
+## Anyone can end up anywhere, so there has to be a way home from all of it, clifftops too.
+func case_no_place_is_a_trap_1() -> void: await _check_ways_home([4, 7, 21])
+func case_no_place_is_a_trap_2() -> void: await _check_ways_home([25, 26, 27])
+
+
+func _check_ways_home(seeds: Array) -> void:
+	for s: int in seeds:
+		await _load_land(s)
+		var home := world.walkable_point(Vector3(0, 0, 6))
+		var map := world.get_world_3d().navigation_map
+		var traps: Array[Vector3] = []
+		for i in 400:
+			var at := Vector3(randf_range(-650, 650), 0, randf_range(-650, 650))
+			var stands := world.walkable_point(at)
+			if not _arrives(_route(map, stands, home), home):
+				traps.append(stands.round())
+		check(traps.is_empty(), "seed %d: you can walk home from all of 400 places %s" % [s, traps.slice(0, 5)])
+
+
+func case_getting_unwedged() -> void:
+	site.beacon.health = 9999
+	var raider := spawn_raider(world.walkable_point(Vector3(60, 0, 30)))
+	raider.toughen(9999)
+	await frames(60)
+	var held := raider.global_position
+	for i in 60 * 9:  # Held in place, as if wedged between two rocks.
+		raider.global_position = held
+		await physics_frame
+	check(raider.global_position.distance_to(held) < 0.5, "it waits a while")
+	for i in 60 * 3:
+		if raider.global_position.distance_to(held) > 1.0:
+			break
+		raider.global_position = held
+		await physics_frame
+	check(raider.global_position.distance_to(held) > 1.0, "then steps out, %.1f m" % raider.global_position.distance_to(held))
+	await frames(60 * 4)
+	check(raider.global_position.distance_to(held) > 5.0, "and walks on")
+
+
 ## The same search people and raiders use, with no limit on how far it looks.
 func _route(map: RID, from: Vector3, to: Vector3) -> PackedVector3Array:
 	var query := NavigationPathQueryParameters3D.new()

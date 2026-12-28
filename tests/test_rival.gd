@@ -157,6 +157,18 @@ func case_beating_a_camp() -> void:
 	check(main.over and hud.get_node("End/Box/Title").text == "You win", "beating them all wins")
 
 
+func case_last_raider_is_pointed_out() -> void:
+	for o in site.outposts:
+		o.turn_red()
+	raids.phase = Raids.Phase.FIGHT
+	var raider := raids.spawn(Vector3(0, 0, 60))
+	raider.set_physics_process(false)
+	raider.beacon = site.beacon
+	site.supplies = 0
+	guide.update()
+	check(guide.text == "Defend" and Vector2(guide.at.x, guide.at.z).distance_to(Vector2(raider.global_position.x, raider.global_position.z)) < 0.1, "even one that isn't close to anything: %s at %s" % [guide.text, guide.at.round()])
+
+
 func case_leftover_guards_run_off() -> void:
 	rival.enabled = true
 	var fire: Outpost = site.outposts.filter(func(o: Outpost) -> bool: return o.red or o.is_cold())[0]

@@ -48,7 +48,7 @@ func strength() -> int:
 	var extra := (site.red_fires().size() - site.red_camps().size()) / 2 if number >= EXTRA_FROM else 0
 	var beyond := maxi(0, number - SIZES.size()) * GROWTH
 	var beaten := (site.camps.size() - site.red_camps().size()) * CAMP_SHARE
-	return clampi(SIZES[mini(number, SIZES.size()) - 1] + beyond + mini(extra, MOST_EXTRA) - beaten, SIZES[0], MAX_SIZE)
+	return clampi(Settings.scaled(SIZES[mini(number, SIZES.size()) - 1] + beyond + mini(extra, MOST_EXTRA) - beaten), SIZES[0], MAX_SIZE)
 
 
 func sides() -> int:

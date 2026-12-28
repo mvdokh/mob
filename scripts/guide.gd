@@ -67,6 +67,8 @@ func update() -> void:
 		_show("Go in and take what's inside", "", house.mark_point())
 	elif cold:
 		_show("Next fire: %d of %d supplies" % [site.supplies, cold.price()], "", cold.mark_point(), Color.WHITE, cold)
+	elif raids.phase == Raids.Phase.FIGHT and raids.raiders_left() > 0:
+		_show("Defend", "", _nearest_raider().global_position + Vector3.UP * 2.6, HOT)
 	else:
 		_show("", "", Vector3.INF)
 	if fire:
@@ -117,6 +119,15 @@ func is_strong_enough(target: Outpost) -> bool:
 
 func is_under_attack(target: Outpost) -> bool:
 	return squad.workers.any(func(w: Worker) -> bool: return w.is_after(target))
+
+
+## The one closest to your home, however far that is.
+func _nearest_raider() -> Raider:
+	var best: Raider = null
+	for r: Raider in raids.party():
+		if not best or r.global_position.distance_to(site.beacon.global_position) < best.global_position.distance_to(site.beacon.global_position):
+			best = r
+	return best
 
 
 func _raider_at_the_gates() -> Raider:

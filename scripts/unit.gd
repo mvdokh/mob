@@ -14,6 +14,8 @@ const GOAL_REACH := 0.3
 const STUCK_TIME := 0.7
 const SEARCH_BUDGET := 2500        ## Microseconds each frame may spend on finding ways.
 const SQUEEZE_TIME := 1.0
+const LOST_TIME := 10.0           ## Getting nowhere for this long means it's wedged somewhere.
+const LOST_DISTANCE := 2.0
 const RECOVER_AFTER := 6.0        ## Seconds without being hit before wounds start to heal.
 const RECOVER_INTERVAL := 3.0
 const LIE_TIME := 5.0             ## How long the fallen lie there before they sink into the ground.
@@ -33,6 +35,8 @@ static var _search_time := 0
 var _search_wait := 0.0
 var _slow_time := 0.0
 var _squeeze_time := 0.0          ## While positive, walks straight past others instead of around.
+var _lost_time := 0.0
+var _lost_from := Vector3.INF
 var _cooldown := 0.0
 var _unhurt_time := 0.0
 var _think_wait := randf() * THINK_INTERVAL
@@ -135,6 +139,7 @@ func _physics_process(delta: float) -> void:
 		_choose_foe()
 		_update_pose()
 	var wanted := _wanted_velocity(delta)
+	_get_unwedged(delta, wanted)
 	_agent.avoidance_priority = 1.0 if _planted else 0.5
 	_squeeze_time -= delta
 	if not wanted.is_zero_approx() and (_agent.is_navigation_finished() or _squeeze_time > 0.0):
@@ -179,6 +184,21 @@ static func _may_search() -> bool:
 		_search_frame = now
 		_search_time = 0
 	return _search_time < SEARCH_BUDGET
+
+
+## A last resort for anyone who wants to go somewhere, isn't in a fight or a crowd around a
+## fire, and still gets nowhere: it takes one step along its way, through whatever's there.
+func _get_unwedged(delta: float, wanted: Vector3) -> void:
+	var is_waiting := wanted.is_zero_approx() or (foe and _flat(foe.global_position - global_position).length() < 8.0)
+	if is_waiting or _lost_from == Vector3.INF or _flat(global_position - _lost_from).length() > LOST_DISTANCE:
+		_lost_time = 0.0
+		_lost_from = global_position
+		return
+	_lost_time += delta
+	if _lost_time > LOST_TIME:
+		_lost_time = 0.0
+		global_position = _world.walkable_point(global_position + wanted.normalized() * LOST_DISTANCE)
+		_has_path = false
 
 
 ## True once when a unit that wants to move has barely moved for a while.
