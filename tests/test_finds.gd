@@ -283,3 +283,220 @@ func case_fighters_come_to_help_you() -> void:
 	player.take_damage(1)
 	await until(func() -> bool: return squad.fighters().any(func(w: Worker) -> bool: return w.global_position.distance_to(player.global_position) < 8.0), 12)
 	check(squad.fighters().any(func(w: Worker) -> bool: return w.global_position.distance_to(player.global_position) < 8.0), "fighters run to your side")
+
+
+## Walks you through these places in a house, one after the other. Says how far you got.
+func _walk(house: Building, places: Array) -> Vector3:
+	key(KEY_W, true)
+	for at: Vector3 in places:
+		var goal := house.inside(at)
+		for i in 60 * 4:
+			var to := goal - player.global_position
+			if Vector2(to.x, to.z).length() < 0.35:
+				break
+			player.rotation.y = atan2(-to.x, -to.z)
+			await frames(1)
+	key(KEY_W, false)
+	await frames(10)
+	return (player.global_position - house.global_position).rotated(Vector3.UP, -house.turn)
+
+
+func case_every_staircase_leads_up() -> void:
+	var ways := {
+		Building.CABIN: [Vector3(0, 0, 4.4), Vector3(0.2, 0, 1.6), Vector3(1.9, 0, -0.9), Vector3(2.85, 0, -2.2), Vector3(-1.6, 0, -2.36), Vector3(0.8, 0, 0.8)],
+		Building.BARN: [Vector3(0, 0, 5.4), Vector3(-1.5, 0, 2.5), Vector3(-3.5, 0, 3.35), Vector3(-3.58, 0, -1.2), Vector3(0.3, 0, -1.7)],
+		Building.RUIN: [Vector3(0, 0, 4.6), Vector3(0.6, 0, 2.2), Vector3(2.5, 0, 2.5), Vector3(2.55, 0, -2.4), Vector3(-1.2, 0, -2.4), Vector3(-2.55, 0, -2.45), Vector3(-2.55, 0, 2.5), Vector3(0.7, 0, 0.9)],
+	}
+	for kind: int in ways:
+		var house: Building = site.buildings.filter(func(b) -> bool: return b.kind == kind)[0]
+		player.global_position = house.entry_point() + Vector3.UP * 0.2
+		await frames(5)
+		var at := await _walk(house, ways[kind])
+		var top: float = HousePlans._floors(kind)[-1][0].y
+		check(absf(at.y - top) < 0.3, "%s: you walked up to %s, and the top floor is at %.1f" % [Building.TITLES[kind], at.snappedf(0.1), top])
+
+
+func case_everything_inside_can_be_reached() -> void:
+	for kind in Building.KINDS:
+		var house: Building = site.buildings.filter(func(b) -> bool: return b.kind == kind)[0]
+		var space := root.world_3d.direct_space_state
+		for i in 4:
+			var at := house.inside(Building.LOOT_SPOTS[kind][i])
+			var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.4, at + Vector3.DOWN * 0.3, World.LAYER | World.PROP_LAYER))
+			check(down and absf(down.position.y - at.y) < 0.20, "%s, place %d: something lying there rests on a surface" % [Building.TITLES[kind], i])
+
+
+func case_jetpack_flies() -> void:
+	player.collect(Items.Kind.JETPACK)
+	player.global_position = world.on_ground(Vector3(0, 0, 9)) + Vector3.UP * 0.1
+	await frames(10)
+	var ground := player.global_position.y
+	await tap(KEY_SPACE)
+	await frames(50)
+	check(player.is_on_floor() and player.fuel == Player.FUEL, "a tap is still just a jump")
+	key(KEY_SPACE, true)
+	await frames(90)
+	check(player.flying and player.global_position.y - ground > 5.0, "holding Space lifts you %.1f m in a second and a half" % (player.global_position.y - ground))
+	check(player.is_aloft(), "that's out of raiders' reach")
+	var top := 0.0
+	var least := Player.FUEL
+	for i in 60 * 5:
+		await frames(1)
+		least = minf(least, player.fuel)
+		top = maxf(top, player.global_position.y - ground)
+	check(not player.flying and least == 0.0 and top < 36.0, "a full tank gets you %.0f m up, and no farther" % top)
+	key(KEY_SPACE, false)
+	await frames(60 * 6)
+	check(player.is_on_floor() and player.fuel == Player.FUEL and player.health == Player.MAX_HEALTH, "you land unhurt and it fills up again")
+
+
+func case_no_flying_without_a_jetpack() -> void:
+	player.global_position = world.on_ground(Vector3(0, 0, 9)) + Vector3.UP * 0.1
+	await frames(10)
+	var ground := player.global_position.y
+	key(KEY_SPACE, true)
+	var top := 0.0
+	for i in 60:
+		await frames(1)
+		top = maxf(top, player.global_position.y - ground)
+	key(KEY_SPACE, false)
+	check(top < 1.6 and not player.flying, "holding Space without one is a %.1f m jump" % top)
+
+
+func case_flying_over_water() -> void:
+	var plan := world.plan
+	var wet := Vector3.INF
+	for i in plan.heights.size():
+		var at := plan.point(i)
+		if world.too_deep(at) and world.too_deep(at + Vector3(6, 0, 0)) and world.too_deep(at - Vector3(6, 0, 0)) and at.length() < wet.length():
+			wet = at
+	player.collect(Items.Kind.JETPACK)
+	var shore := world.walkable_point(wet)
+	player.global_position = shore + Vector3.UP * 0.1
+	await frames(5)
+	var way := (wet - shore) * Vector3(1, 0, 1)
+	player.rotation.y = atan2(-way.x, -way.z)
+	key(KEY_SPACE, true)
+	await frames(60)
+	key(KEY_W, true)
+	var over := false
+	for i in 60 * 3:
+		await frames(1)
+		over = over or world.too_deep(player.global_position)
+	key(KEY_W, false)
+	key(KEY_SPACE, false)
+	check(over, "you can fly out over deep water")
+	await frames(60 * 6)
+	check(not world.too_deep(player.global_position) and player.global_position.y > plan.sea_level - World.WADE_DEPTH - 0.3, "and if you come down in it, you're back on dry land")
+
+
+func case_bombs_and_rockets() -> void:
+	var raider := await _shooting_range(14.0)
+	var others: Array[Raider] = []
+	for i in 3:
+		others.append(spawn_raider(raider.global_position + Vector3(i - 1, 0, 1.5)))
+	for r in others:
+		r.set_physics_process(false)
+	player.collect(Items.Kind.BOMBS)
+	check(player.tool == Items.Kind.BOMBS and player.bombs == 3, "you find three bombs")
+	await frames(60)
+	aim_at(raider.aim_center())
+	await click(MOUSE_BUTTON_LEFT)
+	check(player.bombs == 2, "a click throws one")
+	await frames(150)
+	var hurt := ([raider] + others).filter(func(r) -> bool: return not is_instance_valid(r) or r.dead or r.health < r.max_health).size()
+	check(hurt >= 3, "it hits %d of 4 raiders standing together" % hurt)
+	check(player.health == Player.MAX_HEALTH, "and not you")
+	for r in get_nodes_in_group(&"raiders"):
+		r.take_damage(1000)
+	var far := await _shooting_range(45.0)
+	far.max_health = 100
+	far.health = 100
+	player.collect(Items.Kind.LAUNCHER)
+	await frames(60)
+	aim_at(far.aim_center())
+	await click(MOUSE_BUTTON_LEFT)
+	await frames(110)
+	check(far.health < 90, "a rocket reaches 45 m: %d of 100 left" % far.health)
+	player.bombs = 0
+	await click(MOUSE_BUTTON_LEFT)
+	check(hud.get_node("Play/Message").text == "No bombs", "none left, and it says so")
+	player.global_position = site.get_node("Armory").global_position + Vector3(0, 0.3, 3)
+	await frames(60 * 26)
+	check(player.bombs == 3, "the armory makes you %d more" % player.bombs)
+
+
+func case_sword_hits_everyone_in_front() -> void:
+	player.collect(Items.Kind.SWORD)
+	player.global_position = world.on_ground(Vector3(0, 0, 14)) + Vector3.UP * 0.1
+	player.rotation.y = 0.0
+	await frames(40)
+	var hit: Array[Raider] = []
+	for x: float in [-1.4, 0.0, 1.4]:
+		var r := spawn_raider(player.global_position + Vector3(x, 0, -1.9))
+		r.set_physics_process(false)
+		hit.append(r)
+	var behind := spawn_raider(player.global_position + Vector3(0, 0, 2.0))
+	behind.set_physics_process(false)
+	await frames(3)
+	await click(MOUSE_BUTTON_LEFT)
+	check(hit.all(func(r) -> bool: return r.health < r.max_health), "one swing hits all three in front")
+	check(behind.health == behind.max_health, "and nobody behind you")
+
+
+func case_armor_and_shields() -> void:
+	player.collect(Items.Kind.ARMOR)
+	for i in 3:
+		player.take_damage(2)
+	check(player.health == Player.MAX_HEALTH - 3, "armor lets half through: 6 damage took %d" % (Player.MAX_HEALTH - player.health))
+	var w: Worker = squad.workers[0]
+	w.arm()
+	w.take_damage(2)
+	w.take_damage(2)
+	var plain := w.max_health - w.health
+	w.health = w.max_health
+	site.collect(Items.Kind.SHIELDS, Vector3.ZERO)
+	await frames(40)
+	for i in 3:
+		w.take_damage(2)
+	check(plain == 4 and w.max_health - w.health == 4, "with shields, 6 damage takes %d" % (w.max_health - w.health))
+	check(w._body.shield, "and you can see the shield")
+
+
+func case_stones_for_whoever_is_out_of_reach() -> void:
+	for w in squad.workers.duplicate():
+		w.take_damage(100)
+	var house: Building = site.buildings.filter(func(b) -> bool: return b.kind == Building.RUIN)[0]
+	player.set_physics_process(false)
+	player.global_position = house.inside(Vector3(2.4, Building.SHAPES[Building.RUIN].y + 1.0, 2.4))
+	var raider := spawn_raider(world.walkable_point(house.inside(Vector3(9, 0, 9))))
+	raider._angry = 60.0
+	raider.toughen(1000)
+	var before := player.health
+	for i in 60 * 12:
+		raider._angry = 60.0
+		await frames(1)
+	check(player.health < before, "standing still on a tower, stones took %d of your health" % (before - player.health))
+	check(player.health > 0, "but one raider alone doesn't knock you out in twelve seconds")
+
+
+func case_old_saves_get_the_new_things() -> void:
+	check(Items.Kind.JETPACK == 17, "new things come after everything older saves know about")
+	var houses := site.buildings.filter(func(b) -> bool: return b.loot.any(func(i) -> bool: return i >= Items.Kind.JETPACK))
+	check(houses.size() == Items.FINDS.size(), "each new thing is in one house: %d" % houses.size())
+	var data := SaveGame.collect(main)
+	check(data.kinds == Items.Kind.size(), "a save knows how many things there were")
+	# The same game as 1.0.0 would have saved it, with every house searched.
+	data.erase("kinds")
+	data.player.erase("bombs")
+	for house in data.buildings:
+		house.loot = []
+	await SaveGame.restore(main, data)
+	await frames(5)
+	var left: Array = []
+	for b in site.buildings:
+		left.append_array(b.loot)
+	left.sort()
+	var fresh: Array = Items.FINDS.values()
+	fresh.sort()
+	check(left == fresh, "an older save still has all the new things to find, and nothing else: %s" % [left])

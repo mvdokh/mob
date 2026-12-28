@@ -7,22 +7,28 @@ signal roster_changed
 signal lost(worker: Worker)
 
 const SPACING := 1.7
-const FOLLOW_DISTANCE := 3.0
 const MAX_PEOPLE := 80
 const SPEAR_DAMAGE := 3
 const SHARP_DAMAGE := 4
 const RALLY_RADIUS := 12.0     ## People this close to you fight faster.
-const REFORM_DISTANCE := 1.0   ## How far you walk before followers re-form behind you.
+const TRAIL_STEP := 0.85       ## You leave a crumb this often, and followers line up along them.
+const FIRST_ROW := 4           ## Crumbs between you and the first row,
+const ROW_CRUMBS := 2          ## and from one row to the next, which makes SPACING.
+const TRAIL_LENGTH := 110
+const WIDEST := 2.5            ## Places beside the middle of a row, counted in SPACING.
+const TURNED_BACK := -0.5
+const JUMPED := 5.0            ## Farther than you can walk in a moment: you went to another fire.
 const WARMTH := 12.0           ## Wounds heal faster this close to your fire.
 
-@export var leader: Node3D
+@export var leader: Player
 @export var world: World
 @export var site: Site
 @export var worker_scene: PackedScene
 
 var workers: Array[Worker] = []
 var _anchor := Vector3.ZERO           ## Where you were when followers last formed up.
-var _heading := Vector3.FORWARD       ## The way you last walked, not the way you're looking.
+var _trail: Array[Crumb] = []         ## Where you've walked, newest last. Empty with no followers.
+var _heading := Vector3.FORWARD       ## From your followers to you, when they last gathered.
 
 
 func _ready() -> void:
@@ -36,11 +42,11 @@ func _ready() -> void:
 # --- Who ---
 
 func selection() -> Array[Worker]:
-	return workers.filter(func(w: Worker) -> bool: return w.selected)
+	return workers.filter(func(w) -> bool: return w.selected)
 
 
 func fighters() -> Array[Worker]:
-	return workers.filter(func(w: Worker) -> bool: return w.armed)
+	return workers.filter(func(w) -> bool: return w.armed)
 
 
 func settle(point: Vector3, exact := false) -> Worker:
@@ -121,7 +127,7 @@ func volunteer(station: Station) -> Worker:
 func order_station(station: Station, who := selection()) -> void:
 	var guards: Array[Worker] = []
 	var free := station.free_slots()
-	who.sort_custom(func(a: Worker, b: Worker) -> bool:
+	who.sort_custom(func(a, b) -> bool:
 		if a.armed != b.armed:
 			return b.armed  # Let the fighters do the guarding.
 		return a.global_position.distance_squared_to(station.global_position) < b.global_position.distance_squared_to(station.global_position))
@@ -200,54 +206,114 @@ func _physics_process(_delta: float) -> void:
 		w.rallied = w.global_position.distance_squared_to(leader.global_position) < RALLY_RADIUS * RALLY_RADIUS
 		if w.armed:
 			w.damage = spear
-	var moved := leader.global_position - _anchor
-	moved.y = 0
-	if moved.length() >= REFORM_DISTANCE:
-		_heading = moved.normalized()
+	var moved := _flat(leader.global_position - _anchor).length()
+	if moved >= TRAIL_STEP:
 		_anchor = leader.global_position
-		_form_up()
+		var followers := _followers()
+		if followers.is_empty():
+			_trail.clear()
+		elif _trail.is_empty() or moved > JUMPED:
+			_gather_in_front()
+		else:
+			var speed := Vector2(leader.velocity.x, leader.velocity.z).length()
+			for w: Worker in followers:
+				w.catch_up = maxf(Worker.CATCH_UP_SPEED, speed * 1.15)
+			_drop_crumb()
+			_form_up()
 
 
 ## Called while you stand still: followers come to you and stop on the side they came
-## from, instead of running around behind you. Walking off re-forms them as usual.
+## from, instead of running around behind you. Walking off lines them up as usual.
 func _gather_in_front() -> void:
+	_trail.clear()
+	_anchor = leader.global_position
 	var followers := _followers()
 	if followers.is_empty():
 		return
 	var center := Vector3.ZERO
 	for w: Worker in followers:
 		center += w.global_position / followers.size()
-	var toward_leader := leader.global_position - center
-	toward_leader.y = 0
-	if toward_leader.length() > 0.5:
-		_heading = toward_leader.normalized()
-	_anchor = leader.global_position
+	var way := NavigationServer3D.map_get_path(get_world_3d().navigation_map, world.on_ground(_anchor), world.on_ground(center), true)
+	var last := world.on_ground(_anchor)
+	_heading = (last - center) * Vector3(1, 0, 1)
+	_heading = _heading.normalized() if _heading.length() > 0.5 else Vector3.FORWARD
+	# Back along the way they'll come, then straight on if that's too short for everyone.
+	var crumbs: Array[Crumb] = [Crumb.new(last, _heading, world)]
+	var room := 0
+	var next := 1
+	while room < followers.size() and crumbs.size() < TRAIL_LENGTH:
+		var left := TRAIL_STEP
+		var at := last
+		while next < way.size() and _flat(way[next] - at).length() < left:
+			left -= _flat(way[next] - at).length()
+			at = way[next]
+			next += 1
+		var ahead := _flat(way[next] - at) if next < way.size() else -crumbs[-1].heading
+		at = world.on_ground(at + ahead.normalized() * left)
+		if next >= way.size() and not world.is_open(last, at):
+			break
+		crumbs.append(Crumb.new(at, _flat(last - at).normalized(), world))
+		last = at
+		if crumbs.size() > FIRST_ROW and (crumbs.size() - 1 - FIRST_ROW) % ROW_CRUMBS == 0:
+			room += crumbs[-1].places(_columns(followers.size())).size()
+	crumbs.reverse()
+	_trail = crumbs
 	_form_up()
 
 
 func _followers() -> Array[Worker]:
-	return workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.FOLLOW)
+	return workers.filter(func(w) -> bool: return w.order == Worker.Order.FOLLOW)
 
 
-## Lines followers up behind you, relative to where you're walking. Looking around
-## doesn't move them, so you can stop, turn, and give them orders.
+## You walked a little farther. People can always walk where a crumb is, even if you hopped
+## up somewhere they can't.
+func _drop_crumb() -> void:
+	var at := world.walkable_point(leader.global_position)
+	var step := _flat(at - _trail[-1].at)
+	if step.length() < TRAIL_STEP * 0.4:
+		return
+	if _trail.size() > 1 and step.normalized().dot(_trail[-1].heading) < TURNED_BACK:
+		_trail.clear()  # You turned around. Those ahead of you wait, and join as you pass.
+	_trail.append(Crumb.new(at, step.normalized(), world))
+	if _trail.size() > TRAIL_LENGTH:
+		_trail.pop_front()
+
+
+## Lines followers up in rows along the way you came. Where it's narrow they walk in a
+## thinner, longer line. Looking around doesn't move them, so you can stop, turn, and give
+## them orders.
 func _form_up() -> void:
 	var followers := _followers()
-	if followers.is_empty():
-		return
-	var right := _heading.cross(Vector3.UP)
-	var columns := 3 if followers.size() <= 9 else 6
+	var columns := _columns(followers.size())
 	var spots: Array[Vector3] = []
-	for i in followers.size():
-		@warning_ignore("integer_division")
-		var row := i / columns
-		var in_row := mini(columns, followers.size() - row * columns)
-		var column := i % columns - (in_row - 1) / 2.0
-		var spot := _anchor - _heading * (FOLLOW_DISTANCE + row * SPACING) + right * column * SPACING
-		spots.append(world.walkable_point(spot))
-	var assigned := match_nearest(followers, spots)
-	for w: Worker in assigned:
-		w.target = assigned[w]
+	var i := _trail.size() - 1 - FIRST_ROW
+	while i >= 0 and spots.size() < followers.size():
+		var crumb := _trail[i]
+		for place in crumb.places(mini(columns, followers.size() - spots.size())):
+			spots.append(world.on_ground(place))
+		i -= ROW_CRUMBS
+	var waiting := followers
+	if not spots.is_empty():
+		var assigned := match_nearest(followers, spots)
+		for w: Worker in assigned:
+			w.target = assigned[w]
+		waiting = followers.filter(func(w) -> bool: return not assigned.has(w))
+	# No room for these yet. They stay where they are, or catch up if you're leaving them behind.
+	var tail := _trail[0]
+	var line := FIRST_ROW * TRAIL_STEP + float(followers.size()) / columns * SPACING + SPACING * 2.0
+	for n in waiting.size():
+		var w := waiting[n]
+		if _flat(w.target - _anchor).length() > line:
+			var turn := Vector3.FORWARD.rotated(Vector3.UP, n * 2.4) * sqrt(n + 1.0) * SPACING * 0.6
+			w.target = world.on_ground(tail.at + turn) if world.is_open(tail.at, tail.at + turn) else tail.at
+
+
+func _columns(count: int) -> int:
+	return 3 if count <= 9 else 6
+
+
+func _flat(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0, v.z)
 
 
 ## One spot in the middle, one ring for a few people, and more rings inside it for a crowd.
@@ -283,3 +349,36 @@ func match_nearest(group: Array[Worker], spots: Array[Vector3]) -> Dictionary[Wo
 		result[best] = spot
 		free.erase(best)
 	return result
+
+
+## A place you walked past, and how many people fit on each side of it.
+class Crumb:
+	var at: Vector3
+	var heading: Vector3
+	var left := 0.0
+	var right := 0.0
+
+	func _init(place: Vector3, way: Vector3, world: World) -> void:
+		at = place
+		heading = way
+		right = _room(world, 1.0)
+		left = _room(world, -1.0)
+
+	## Places in a row of up to `count` here, from the middle out.
+	func places(count: int) -> Array[Vector3]:
+		var result: Array[Vector3] = []
+		for column in count:
+			@warning_ignore("integer_division")
+			var side := (column + 1) / 2 * (1 if column % 2 else -1) + (0.0 if count % 2 else -0.5)
+			if side >= -left and side <= right:
+				result.append(at + heading.cross(Vector3.UP) * side * SPACING)
+		return result
+
+	func _room(world: World, side: float) -> float:
+		var out := heading.cross(Vector3.UP) * side * SPACING
+		if world.is_open(at, at + out * WIDEST):
+			return WIDEST
+		for wide: float in [1.5, 1.0, 0.5]:
+			if world.is_open(at, at + out * wide):
+				return wide
+		return 0.0

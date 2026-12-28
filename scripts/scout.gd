@@ -44,7 +44,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _is_house_in_view(house: Building) -> bool:
-	var top := house.mark_point() + Vector3.DOWN
+	var top := house.mark_point() + Vector3.DOWN * 0.3  # Just above the roof, which would be in the way.
 	var distance := camera.global_position.distance_to(top)
 	return distance < NEAR or distance < HOUSE_FAR and camera.is_position_in_frustum(top) and _is_clear(top)
 
@@ -86,10 +86,14 @@ func _uncover(at: Vector3, radius: float) -> void:
 				seen[z * _across + x] = 255
 
 
-## A picture that covers what nobody has seen yet.
-func shade(color: Color) -> ImageTexture:
-	var picture := Image.create(_across, _across, false, Image.FORMAT_RGBA8)
-	for i in seen.size():
-		@warning_ignore("integer_division")
-		picture.set_pixel(i % _across, i / _across, Color(color, 0.0 if seen[i] else 0.86))
-	return ImageTexture.create_from_image(picture)
+## What's been seen, for the map. White is seen, black isn't.
+func picture() -> ImageTexture:
+	return ImageTexture.create_from_image(_image())
+
+
+func update(old: ImageTexture) -> void:
+	old.update(_image())
+
+
+func _image() -> Image:
+	return Image.create_from_data(_across, _across, false, Image.FORMAT_R8, seen)

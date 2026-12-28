@@ -81,11 +81,11 @@ func _is_resting(w: Worker) -> bool:
 ## When raiders reach your fire and too few fighters are home, everyone nearby pitches in.
 func _last_stand(raiders: Array[Node]) -> bool:
 	var home := site.beacon.global_position
-	var attackers := raiders.filter(func(r: Raider) -> bool: return r.global_position.distance_to(home) < 9.0)
+	var attackers := raiders.filter(func(r) -> bool: return r.global_position.distance_to(home) < 9.0)
 	if attackers.is_empty():
 		return false
-	var defenders := squad.fighters().filter(func(w: Worker) -> bool: return w.global_position.distance_to(home) < 30.0)
-	var helpers := squad.workers.filter(func(w: Worker) -> bool:
+	var defenders := squad.fighters().filter(func(w) -> bool: return w.global_position.distance_to(home) < 30.0)
+	var helpers := squad.workers.filter(func(w) -> bool:
 		return w.auto and not w.armed and not w.perched and w.global_position.distance_to(home) < 60.0)
 	if defenders.size() * 2 >= attackers.size() or helpers.size() + defenders.size() * 2 <= attackers.size():
 		return false
@@ -129,7 +129,7 @@ func _defend(raiders: Array[Node]) -> void:
 		for w in squad.workers:
 			if w.is_lingering():
 				w.dismiss()  # Nothing left to do out there, and they're needed at home.
-	var guards: Array[Worker] = squad.workers.filter(func(w: Worker) -> bool:
+	var guards: Array[Worker] = squad.workers.filter(func(w) -> bool:
 		return w.auto and w.armed and w.gait != Worker.Gait.FLEE and not _is_resting(w))
 	if guards.is_empty():
 		return
@@ -145,7 +145,7 @@ func _defend(raiders: Array[Node]) -> void:
 			if j % posts.size() == i and not guards[j].foe:
 				group.append(guards[j])
 		# Only move people when their post has really shifted.
-		var late := group.any(func(w: Worker) -> bool: return w.target.distance_to(posts[i]) > 7.0)
+		var late := group.any(func(w) -> bool: return w.target.distance_to(posts[i]) > 7.0)
 		if late:
 			var assigned := squad.match_nearest(group, squad.spots_around(posts[i], group.size()))
 			for w: Worker in assigned:
@@ -234,8 +234,8 @@ func _share_out_work(raiders: Array[Node]) -> void:
 	if armed < floori(people * FIGHTER_SHARE) and armory.free_slots() > 0:
 		_assign(armory, true)
 
-	var farms := site.get_children().filter(func(s: Node) -> bool: return s is Farm)
-	var towers := site.get_children().filter(func(s: Node) -> bool: return s is Watchtower)
+	var farms := site.get_children().filter(func(s) -> bool: return s is Farm)
+	var towers := site.get_children().filter(func(s) -> bool: return s is Watchtower)
 	for farm: Farm in farms:
 		if not farm.built and farm.crew.is_empty():
 			_assign(farm, false)
@@ -269,7 +269,7 @@ func _share_out_work(raiders: Array[Node]) -> void:
 func _send_searchers(raiders: Array[Node]) -> void:
 	if raids.phase == Raids.Phase.FIGHT or squad.workers.size() < 8:
 		return
-	var out := site.buildings.filter(func(b: Building) -> bool: return not b.crew.is_empty()).size()
+	var out := site.buildings.filter(func(b) -> bool: return not b.crew.is_empty()).size()
 	if out >= SEARCHERS:
 		return
 	var best: Building = null
@@ -312,7 +312,7 @@ func _set_aside() -> int:
 
 ## People with nothing better to do: idle ones and gatherers, and farmers if allowed.
 func _hands(farmers_too: bool) -> Array[Worker]:
-	return squad.workers.filter(func(w: Worker) -> bool:
+	return squad.workers.filter(func(w) -> bool:
 		if not w.auto or w.armed or w.perched or w.gait == Worker.Gait.FLEE or w.order == Worker.Order.ATTACK:
 			return false
 		return not w.station or (farmers_too and w.station is Farm and w.station.built))
@@ -336,7 +336,7 @@ func _assign(station: Station, farmers_too: bool) -> void:
 
 ## The closest tree or rock nobody else is using, away from red fires and raiders.
 func _free_gather_spot(raiders: Array[Node]) -> Vector3:
-	var taken := squad.workers.filter(func(w: Worker) -> bool: return w.order == Worker.Order.GATHER).map(func(w: Worker) -> Vector3: return w.gather_spot())
+	var taken := squad.workers.filter(func(w) -> bool: return w.order == Worker.Order.GATHER).map(func(w) -> Vector3: return w.gather_spot())
 	for spot in site.gather_spots:
 		if not spot in taken and not site.nearest_red_fire(spot, 25.0) and not _nearest(raiders, spot, 25.0):
 			return spot

@@ -8,6 +8,7 @@ const LAYER := 1
 ## Trees and rocks stop you, your aim and your view. People and raiders only walk around
 ## them, because a unit pushed against a trunk could get stuck there for good.
 const PROP_LAYER := 32
+const OPEN_STEP := 2.0
 const CHUNK := 32                  ## Grid squares per side of one terrain mesh.
 const NAV_CELL := 0.5
 const TREE_RADIUS := 0.45
@@ -31,6 +32,7 @@ static var next_plan: WorldPlan
 
 var plan: WorldPlan
 var _scenery := Scenery.new()
+var _soil := PackedByteArray()
 var _height_map: ImageTexture
 
 @onready var _region: NavigationRegion3D = $NavigationRegion
@@ -66,6 +68,25 @@ func walkable_point(point: Vector3) -> Vector3:
 	return on_ground(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, on_ground(point)))
 
 
+## Whether you can walk straight from one place to another: no water, walls, trees or steep
+## ground in between. Looking up a route scans the whole island, so this is far cheaper.
+func is_open(from: Vector3, to: Vector3) -> bool:
+	var length := Vector2(to.x - from.x, to.z - from.z).length()
+	if length < 0.2:
+		return true
+	var steps := ceili(length / OPEN_STEP)
+	var dry := plan.sea_level + WorldPlan.SHORE * 0.75
+	var last := plan.height_at(from.x, from.z)
+	for i in range(1, steps + 1):
+		var at := from.lerp(to, float(i) / steps)
+		var height := plan.height_at(at.x, at.z)
+		if height < dry or absf(height - last) > length / steps * WorldPlan.MAX_SLOPE:
+			return false
+		last = height
+	var query := PhysicsRayQueryParameters3D.create(on_ground(from) + Vector3.UP * 0.8, on_ground(to) + Vector3.UP * 0.8, PROP_LAYER | Station.SOLID_LAYER)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
 func biome_at(point: Vector3) -> WorldPlan.Biome:
 	return plan.biome_at(point.x, point.z)
 
@@ -89,6 +110,18 @@ func show_heights(material: ShaderMaterial) -> void:
 	material.set_shader_parameter("sea", plan.sea_level)
 
 
+## The same for the map, which blends between the grid points.
+func height_picture() -> ImageTexture:
+	var picture := Image.create_from_data(plan.side, plan.side, false, Image.FORMAT_RF, plan.heights.to_byte_array())
+	picture.convert(Image.FORMAT_RH)
+	return ImageTexture.create_from_image(picture)
+
+
+## The color of the soil at each grid point, and roads in the alpha.
+func soil_picture() -> ImageTexture:
+	return ImageTexture.create_from_image(Image.create_from_data(plan.side, plan.side, false, Image.FORMAT_RGBA8, _soil))
+
+
 # --- Building it ---
 
 func _build_ground() -> void:
@@ -100,6 +133,7 @@ func _build_ground() -> void:
 		var slot: String = {"sand": "beach_sand", "rock": "cliff_rock"}.get(picture, picture)
 		material.set_shader_parameter(slot, load("res://textures/%s.webp" % picture))
 	material.set_shader_parameter("sea", plan.sea_level)
+	_soil.resize(plan.heights.size() * 4)
 	var squares := plan.side - 1
 	for cz in range(0, squares, CHUNK):
 		for cx in range(0, squares, CHUNK):
@@ -114,7 +148,12 @@ func _build_ground() -> void:
 					var i := iz * plan.side + ix
 					corners.append(plan.point(i))
 					normals.append(_normal_at(ix, iz))
-					var color := ground_color(i).srgb_to_linear()
+					var color := ground_color(i)
+					_soil[i * 4] = color.r8
+					_soil[i * 4 + 1] = color.g8
+					_soil[i * 4 + 2] = color.b8
+					_soil[i * 4 + 3] = 255 if plan.roads[i] else 0
+					color = color.srgb_to_linear()
 					color.a = 0.0 if plan.biomes[i] == WorldPlan.Biome.MARSH else 1.0  # How sandy its shore is.
 					colors.append(color)
 					kinds.append(ROAD_KIND if plan.roads[i] else GROUND_KINDS[plan.biomes[i]])

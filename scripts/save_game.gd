@@ -74,6 +74,7 @@ static func collect(main: Node3D) -> Dictionary:
 	return {
 		version = VERSION,
 		land_version = WorldPlan.VERSION,
+		kinds = Items.Kind.size(),
 		land = main.world.plan.land_seed,
 		seconds = main.seconds,
 		people_lost = main.people_lost,
@@ -83,13 +84,13 @@ static func collect(main: Node3D) -> Dictionary:
 		weather = weather.remember(),
 		player = {
 			at = player.global_position if not player.down else player.home, yaw = player.rotation.y, pitch = player.camera.rotation.x,
-			health = maxi(player.health, 1), owned = player.owned.duplicate(), tool = player.tool, bullets = player.bullets,
+			health = maxi(player.health, 1), owned = player.owned.duplicate(), tool = player.tool, bullets = player.bullets, bombs = player.bombs,
 		},
-		stations = stations.map(func(s: Station) -> Dictionary: return {built = s.built, health = s.health if s is Beacon else 0}),
-		fires = fires.map(func(o: Outpost) -> Dictionary: return {built = o.built, red = o.red, known = o.known, health = o.health, asleep = o.asleep}),
-		buildings = site.buildings.map(func(b: Building) -> Dictionary: return {loot = b.loot.duplicate(), known = b.known}),
-		people = squad.workers.map(func(w: Worker) -> Dictionary: return _person(w, stations, fires)),
-		raiders = main.get_tree().get_nodes_in_group(&"raiders").map(func(r: Raider) -> Dictionary:
+		stations = stations.map(func(s) -> Dictionary: return {built = s.built, health = s.health if s is Beacon else 0}),
+		fires = fires.map(func(o) -> Dictionary: return {built = o.built, red = o.red, known = o.known, health = o.health, asleep = o.asleep}),
+		buildings = site.buildings.map(func(b) -> Dictionary: return {loot = b.loot.duplicate(), known = b.known}),
+		people = squad.workers.map(func(w) -> Dictionary: return _person(w, stations, fires)),
+		raiders = main.get_tree().get_nodes_in_group(&"raiders").map(func(r) -> Dictionary:
 			return {at = r.global_position, duty = r.duty, claim = fires.find(r.claim), post = r.post, health = r.health, full = r.max_health, stray = r.stray}),
 		raids = {phase = main.raids.phase, number = main.raids.number, clock = main.raids.clock, camps = main.raids.camps.duplicate()},
 		rival = main.rival.remember(fires),
@@ -126,6 +127,7 @@ static func restore(main: Node3D, data: Dictionary) -> void:
 	player.health = data.player.health
 	player.owned.assign(data.player.owned)
 	player.bullets = data.player.bullets
+	player.bombs = data.player.get("bombs", 0)
 	player.hold(data.player.tool)
 
 	for i in stations.size():
@@ -149,7 +151,7 @@ static func restore(main: Node3D, data: Dictionary) -> void:
 		for item: int in site.buildings[i].loot.duplicate():
 			if item in left:
 				left.erase(item)
-			else:
+			elif item < data.get("kinds", Items.Kind.JETPACK):  # Whatever is newer than the save is still there.
 				site.buildings[i].remove(item)
 
 	main.get_node("Scout").seen = data.seen
@@ -198,5 +200,5 @@ static func _resume_order(w: Worker, p: Dictionary, stations: Array, fires: Arra
 
 ## The stations at home, always in the same order.
 static func _stations(site: Site) -> Array:
-	return site.get_children().filter(func(n: Node) -> bool: return n is Station and not n is Outpost and not n is Building)
+	return site.get_children().filter(func(n) -> bool: return n is Station and not n is Outpost and not n is Building)
 

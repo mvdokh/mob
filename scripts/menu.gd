@@ -10,9 +10,9 @@ signal settings_changed
 
 const WIDTH := 440.0
 const KEYS := [
-	["W A S D", "move"], ["Shift", "run"], ["Left click", "hit, shoot, take, light a fire"], ["Right click", "send people, or attack"],
-	["1 to 8, wheel", "what you hold"], ["E", "add people"], ["Q", "pick your whole mob"], ["G", "pick fighters"],
-	["F", "follow me"], ["R", "back to work"], ["M", "map, and go to your fires"], ["Z", "spyglass"], ["N", "mute"],
+	["W A S D", "move"], ["Shift", "run"], ["Space", "jump, hold to fly with the jetpack"], ["Left click", "hit, shoot, take, light a fire"], ["Right click", "send people, or attack"],
+	["1 to 9, 0, -, wheel", "what you hold"], ["E", "add people"], ["Q", "pick your whole mob"], ["G", "pick fighters"],
+	["F", "follow me"], ["R", "back to work"], ["M", "map, and all your people"], ["Z", "spyglass"], ["N", "mute"],
 ]
 
 var play_text := "Play"

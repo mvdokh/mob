@@ -13,6 +13,7 @@ const WAYPOINT_REACH := 0.7        ## How near a unit passes each point of its p
 const GOAL_REACH := 0.3
 const STUCK_TIME := 0.7
 const SEARCH_BUDGET := 2500        ## Microseconds each frame may spend on finding ways.
+const LONGEST_WAIT := 0.4         ## Without a way to go, don't keep running blindly.
 const SQUEEZE_TIME := 1.0
 const LOST_TIME := 10.0           ## Getting nowhere for this long means it's wedged somewhere.
 const LOST_DISTANCE := 2.0
@@ -33,6 +34,9 @@ var _has_path := false            ## The agent's default target is the origin, a
 static var _search_frame := 0
 static var _search_time := 0
 var _search_wait := 0.0
+var _waited := 0.0                ## How long it's been waiting for its turn to find a way.
+var _walks_straight := false      ## Heading right for its target, without a path.
+var _walked_straight := false
 var _slow_time := 0.0
 var _squeeze_time := 0.0          ## While positive, walks straight past others instead of around.
 var _lost_time := 0.0
@@ -138,11 +142,17 @@ func _physics_process(delta: float) -> void:
 		_think_wait = THINK_INTERVAL
 		_choose_foe()
 		_update_pose()
+	_walks_straight = false
 	var wanted := _wanted_velocity(delta)
 	_get_unwedged(delta, wanted)
 	_agent.avoidance_priority = 1.0 if _planted else 0.5
 	_squeeze_time -= delta
-	if not wanted.is_zero_approx() and (_agent.is_navigation_finished() or _squeeze_time > 0.0):
+	if _walks_straight or _walked_straight:
+		# The agent ignores a velocity while it has no path, so tell the server itself. Once
+		# more after stopping, or it would keep the last one.
+		NavigationServer3D.agent_set_velocity(_agent.get_rid(), wanted)
+		_walked_straight = _walks_straight
+	elif not wanted.is_zero_approx() and (_agent.is_navigation_finished() or _squeeze_time > 0.0):
 		# The agent stops moving us once its path ends, up to a meter early. Do the rest here.
 		_on_velocity_computed(wanted)
 	else:
@@ -160,12 +170,20 @@ func _steer(point: Vector3, speed: float, slack := 0.0) -> Vector3:
 		_search_wait = randf_range(0.4, 0.7)  # A search across the island is too slow to repeat every frame.
 	if not _has_path or lost or _agent.target_position.distance_to(point) > slack:
 		if not _may_search():
-			return _flat(velocity)  # Keep going the same way for a moment.
+			_waited += get_physics_process_delta_time()
+			if _has_path and not _agent.is_navigation_finished():
+				return _along_path(point, speed)  # The old way will do for now.
+			return _flat(velocity) if _waited < LONGEST_WAIT else Vector3.ZERO
+		_waited = 0.0
 		var began := Time.get_ticks_usec()
 		_agent.target_position = point
 		_has_path = true
 		_agent.get_next_path_position()  # This does the search.
 		_search_time += Time.get_ticks_usec() - began
+	return _along_path(point, speed)
+
+
+func _along_path(point: Vector3, speed: float) -> Vector3:
 	var next := _agent.get_next_path_position()
 	# Paths can float a meter above a slope and the agent measures in 3D, so without this
 	# units would stop right under a point they can never reach.
@@ -174,7 +192,12 @@ func _steer(point: Vector3, speed: float, slack := 0.0) -> Vector3:
 	_agent.target_desired_distance = Vector2(GOAL_REACH, above).length()
 	if _flat(point - global_position).length() < CLOSE:
 		next = point  # The path counts as finished a little early, so walk the last bit directly.
-	return _flat(next - global_position).normalized() * speed * _world.speed_at(global_position)
+	return _flat(next - global_position).normalized() * speed * _ground_speed()
+
+
+## How much the ground here helps or slows this unit.
+func _ground_speed() -> float:
+	return _world.speed_at(global_position)
 
 
 ## Finding a way takes a while, so when a whole army gets an order they take turns.

@@ -199,3 +199,36 @@ func case_picking() -> void:
 	aim_at(w.aim_center())
 	await frames(3)
 	check(commander.hovered == null, "can't pick through a block")
+
+
+func case_jumping() -> void:
+	var ground := player.global_position.y
+	var highest := 0.0
+	key(KEY_SPACE, true)
+	for i in 60:
+		await physics_frame
+		highest = maxf(highest, player.global_position.y - ground)
+	check(highest > 1.0 and highest < 1.6, "a jump goes %.2f m up" % highest)
+	check(player.is_on_floor() and absf(player.global_position.y - ground) < 0.05, "and holding the key doesn't start another")
+	key(KEY_SPACE, false)
+	await frames(5)
+	await tap(KEY_SPACE)
+	await frames(14)
+	check(not player.is_on_floor(), "up again")
+	highest = player.global_position.y - ground
+	await tap(KEY_SPACE)
+	for i in 30:
+		await physics_frame
+		highest = maxf(highest, player.global_position.y - ground)
+	check(highest < 1.6, "but not from thin air")
+	await frames(30)
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	player.rotation.y = PI
+	await frames(30)
+	var from := player.global_position
+	await tap(KEY_SPACE)
+	await until(func() -> bool: return player.is_on_floor(), 2.0)
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
+	check(player.global_position.distance_to(from) > 5.0, "a running jump carries you %.1f m" % player.global_position.distance_to(from))

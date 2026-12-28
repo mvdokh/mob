@@ -12,6 +12,7 @@ global uniform float wetness;
 global uniform float windy;
 
 #include "heights.gdshaderinc"
+#include "clouds.gdshaderinc"
 
 varying vec3 tint;
 varying float tip;
@@ -44,7 +45,7 @@ void vertex() {
 
 	tint = ground.rgb * mix(0.60, 1.12, tip) * (0.82 + 0.36 * luck.z);
 	tint = mix(tint, tint * vec3(1.25, 1.08, 0.66), smoothstep(0.5, 0.8, patches) * 0.6);
-	tint *= 1.0 - 0.28 * wetness;
+	tint *= (1.0 - 0.28 * wetness) * under_clouds(spot);
 	if (luck.z > 0.985 && tip > 0.9 && ground.a > 0.75) {
 		tint = luck.x > 0.5 ? vec3(0.9, 0.85, 0.75) : vec3(0.85, 0.6, 0.12);
 	}
@@ -53,5 +54,5 @@ void vertex() {
 void fragment() {
 	ALBEDO = tint;
 	ROUGHNESS = 1.0;
-	BACKLIGHT = tint * 0.35;
+	BACKLIGHT = tint * 0.55;  // Blades light up when the sun is behind them.
 }

@@ -132,7 +132,7 @@ static func share_light(tree: SceneTree, eye: Vector3) -> void:
 		if torch._level > 0.0 and torch.is_visible_in_tree():
 			burning.append(torch)
 			distance[torch] = torch.global_position.distance_squared_to(eye)
-	burning.sort_custom(func(a: Torch, b: Torch) -> bool: return distance[a] < distance[b])
+	burning.sort_custom(func(a, b) -> bool: return distance[a] < distance[b])
 	for torch in burning.slice(0, MOST_LIGHTS):
 		torch._is_near = distance[torch] < FAR * FAR
 

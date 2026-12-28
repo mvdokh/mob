@@ -18,6 +18,11 @@ const PLAYER_AGGRO_RADIUS := 3.5   ## Shorter, so you can't lead a whole raid aw
 const SETTLE_REACH := 4.0
 const ANGER_TIME := 9.0            ## How long someone you shot keeps coming after you.
 const COLOR := Color(0.62, 0.16, 0.14)
+## Up on a roof or in the air you're out of reach, so they throw stones.
+const THROW_RANGE := 26.0
+const THROW_WAIT := 2.8
+const STONE_SPEED := 19.0
+const STONE_REACH := 1.3           ## It misses if you've moved farther than this by the time it lands.
 
 var duty := Duty.RAID
 var beacon: Beacon                 ## The fire it's going for.
@@ -26,6 +31,7 @@ var post := Vector3.ZERO           ## Where a guard stands.
 var site: Site
 var stray := false                 ## Its camp is gone. Out of everyone's sight, it runs off.
 var _angry := 0.0
+var _throw_wait := randf() * THROW_WAIT
 var _watches := randf() < 0.5      ## Looks out over the land while on guard.
 
 @onready var _you: Player = get_tree().get_first_node_in_group(&"player")
@@ -124,13 +130,42 @@ func _wanted_velocity(delta: float) -> Vector3:
 			_squeeze_time = SQUEEZE_TIME
 		return _steer(goal, SPEED, 0.5)
 	var to := _flat(foe.global_position - global_position)
-	if to.length() <= (Beacon.HIT_REACH if foe is Beacon else REACH):
+	if foe == _you and _you.is_aloft():
+		if to.length() < THROW_RANGE and _can_see_you():
+			_planted = true
+			face(_you.global_position)
+			_throw_wait -= delta
+			if _throw_wait <= 0.0:
+				_throw_wait = THROW_WAIT * randf_range(0.8, 1.3)
+				_throw_stone()
+			return Vector3.ZERO
+		if to.length() < REACH:
+			_planted = true
+			return Vector3.ZERO
+	elif to.length() <= (Beacon.HIT_REACH if foe is Beacon else REACH):
 		_planted = true
 		_strike(foe)
 		return Vector3.ZERO
 	if _just_got_stuck(delta):
 		_squeeze_time = SQUEEZE_TIME
 	return _steer(foe.global_position, SPEED, 0.5)
+
+
+func _can_see_you() -> bool:
+	var query := PhysicsRayQueryParameters3D.create(aim_center() + Vector3.UP * 0.7, _you.global_position + Vector3.UP * 1.4, World.LAYER | World.PROP_LAYER | Station.SOLID_LAYER)
+	return get_world_3d().direct_space_state.intersect_ray(query).is_empty()
+
+
+func _throw_stone() -> void:
+	_body.strike()
+	var from := aim_center() + Vector3.UP * 0.8
+	var at := _you.global_position + Vector3.UP
+	var seconds := from.distance_to(at) / STONE_SPEED
+	Sounds.play("swing", from, -8.0, 4.0)
+	Shots.stone(get_parent(), from, at, seconds)
+	await get_tree().create_timer(seconds, false).timeout
+	if _you.global_position.distance_to(at - Vector3.UP) < STONE_REACH:
+		_you.take_damage(1)
 
 
 func _update_pose() -> void:

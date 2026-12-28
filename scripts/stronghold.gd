@@ -3,9 +3,9 @@ extends Outpost
 ## A red camp. Beat them all and you win. Each one farther from your home is bigger, and the
 ## last is a fort with walls. A camp you've beaten is yours to live in.
 
-const GUARDS: Array[int] = [9, 16, 23, 31]     ## At first. A few more as raids go by.
+const GUARDS: Array[int] = [9, 16, 24, 34]     ## At first. A few more as raids go by.
 const GUARD_HEALTH: Array[int] = [1, 3, 5, 7]  ## On top of what others have.
-const CAMP_HEALTH: Array[int] = [160, 260, 360, 480]
+const CAMP_HEALTH: Array[int] = [160, 260, 380, 600]
 const TENTS: Array[int] = [3, 4, 5, 6]
 const FORT := 3                    ## The level with walls.
 const CAMP_ROOM := 8
@@ -71,15 +71,14 @@ func _change_hands() -> void:
 
 func _model(parent: Node3D) -> void:
 	super(parent)
-	var hide := Color(0.34, 0.20, 0.17)
 	var cloth := RED if red else Worker.ACCENT if is_burning() else Color(0.5, 0.5, 0.5)
 	for at in blockers():
 		var tent := Node3D.new()
 		parent.add_child(tent)
 		tent.position = at - global_position
 		tent.rotation.y = atan2(tent.position.x, tent.position.z)
-		Shapes.cylinder(tent, 0.05, 1.75, TENT_SIZE.y, Vector3(0, TENT_SIZE.y / 2.0, 0), hide)
-		Shapes.window(tent, Vector3(0.7, 1.3, 0.1), Vector3(0, 0.6, -1.35), 0.7)
+		Kit.show(tent, VillagePlans.tent(red))
+		Shapes.window(tent, Vector3(0.7, 1.3, 0.1), Vector3(0, 0.6, -1.37), 0.7)
 		Torch.post(tent, Vector3(0.95, 0, -1.55))
 		Shapes.body(tent, TENT_SIZE, SOLID_LAYER)
 		Shapes.banner(tent, Vector3(0.7, 0.45, 0.05), Vector3(0.35, TENT_SIZE.y + 0.5, 0), cloth)

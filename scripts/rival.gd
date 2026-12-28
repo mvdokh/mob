@@ -117,7 +117,7 @@ func _look_around() -> void:
 
 func _is_anyone_near(at: Vector3, to_you: float, to_people: float) -> bool:
 	return you.global_position.distance_to(at) < to_you \
-		or get_tree().get_nodes_in_group(&"workers").any(func(w: Worker) -> bool: return w.global_position.distance_to(at) < to_people)
+		or get_tree().get_nodes_in_group(&"workers").any(func(w) -> bool: return w.global_position.distance_to(at) < to_people)
 
 
 func _send_away(raider: Raider) -> void:
@@ -139,7 +139,7 @@ func _post_guards(fire: Outpost, delta: float) -> void:
 	_guard_clocks[fire] = GUARD_TIME
 	if fire.guard_count() >= guards_wanted(fire):
 		return
-	var disturbed := get_tree().get_nodes_in_group(&"workers").any(func(w: Worker) -> bool:
+	var disturbed := get_tree().get_nodes_in_group(&"workers").any(func(w) -> bool:
 		return w.global_position.distance_to(fire.global_position) < ALARM)
 	if not disturbed:
 		fire.asleep += 1
@@ -188,7 +188,7 @@ func _send_settlers() -> void:
 
 
 func _settlers() -> Array[Node]:
-	return get_tree().get_nodes_in_group(&"raiders").filter(func(r: Raider) -> bool: return r.duty == Raider.Duty.SETTLE)
+	return get_tree().get_nodes_in_group(&"raiders").filter(func(r) -> bool: return r.duty == Raider.Duty.SETTLE)
 
 
 func _light_claims(delta: float) -> void:

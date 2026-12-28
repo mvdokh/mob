@@ -87,8 +87,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Number keys pick what you hold, and the mouse wheel goes through all of it.
 func _switches_tool(event: InputEvent) -> bool:
 	var key := event as InputEventKey
-	if key and key.pressed and not key.echo and key.physical_keycode >= KEY_1 and key.physical_keycode < KEY_1 + Items.HAND_KINDS:
-		player.hold(key.physical_keycode - KEY_1)
+	if key and key.pressed and not key.echo and key.physical_keycode in Items.KEYS:
+		player.hold(Items.HANDS[Items.KEYS.find(key.physical_keycode)])
 		return true
 	var wheel := event as InputEventMouseButton
 	if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:

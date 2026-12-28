@@ -153,16 +153,16 @@ func _you() -> Player:
 
 ## Your fires, not counting home.
 func lit_outposts() -> Array[Outpost]:
-	return fires.filter(func(o: Outpost) -> bool: return o.is_lit())
+	return fires.filter(func(o) -> bool: return o.is_lit())
 
 
 func red_fires() -> Array[Outpost]:
-	return fires.filter(func(o: Outpost) -> bool: return o.red)
+	return fires.filter(func(o) -> bool: return o.red)
 
 
 ## The camps you still have to beat, nearest first.
 func red_camps() -> Array[Stronghold]:
-	return camps.filter(func(c: Stronghold) -> bool: return c.red)
+	return camps.filter(func(c) -> bool: return c.red)
 
 
 func nearest_camp(from: Vector3) -> Stronghold:
@@ -191,7 +191,7 @@ func room() -> int:
 func has_perk(biome: WorldPlan.Biome) -> bool:
 	if world.plan.home_biome() == biome:
 		return true
-	return fires.any(func(o: Outpost) -> bool: return o.biome == biome and o.is_lit())
+	return fires.any(func(o) -> bool: return o.biome == biome and o.is_lit())
 
 
 func build_factor() -> float:
@@ -212,7 +212,7 @@ func nearest_red_fire(from: Vector3, within := INF) -> Outpost:
 
 
 func nearest_cold_fire(from: Vector3, within := INF) -> Outpost:
-	return _nearest(fires.filter(func(o: Outpost) -> bool: return o.is_cold()), from, within)
+	return _nearest(fires.filter(func(o) -> bool: return o.is_cold()), from, within)
 
 
 func _nearest(fires: Array[Outpost], from: Vector3, within: float) -> Outpost:
@@ -235,16 +235,20 @@ func show_huts(people: int) -> void:
 			_huts[i].create_tween().tween_property(_huts[i], "scale", Vector3.ONE, 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func hut_count() -> int:
+	return _huts.filter(func(hut) -> bool: return hut.visible).size()
+
+
 func _add_hut(at: Vector3) -> void:
 	var hut := Node3D.new()
 	hut.position = at
 	hut.rotation.y = atan2(at.x, at.z)  # The door faces your fire.
 	add_child(hut)
-	Shapes.cylinder(hut, 1.25, 1.3, 1.3, Vector3(0, 0.65, 0), Color(0.72, 0.65, 0.53))
-	Shapes.cylinder(hut, 0.1, 1.75, 1.3, Vector3(0, 1.9, 0), Color(0.58, 0.45, 0.28))
-	Shapes.box(hut, Vector3(0.7, 1.0, 0.2), Vector3(0, 0.5, -1.2), Color(0.28, 0.21, 0.16))
+	Kit.show(hut, VillagePlans.hut(_huts.size() * 7 % VillagePlans.HUT_VERSIONS))
+	if _huts.size() % 3 == 0:
+		hut.add_child(VillagePlans.smoke(Vector3.UP * 2.85))
 	for turn: float in [-1.15, 1.15]:
-		var window := Shapes.window(hut, Vector3(0.42, 0.38, 0.08), Vector3(sin(turn), 0, -cos(turn)) * 1.27 + Vector3.UP * 0.82)
+		var window := Shapes.window(hut, Vector3(0.44, 0.38, 0.05), Vector3(sin(turn), 0, -cos(turn)) * 1.27 + Vector3.UP * 0.82)
 		window.rotation.y = -turn
 	Torch.post(hut, Vector3(0.85, 0, -1.35))
 	Shapes.body(hut, World.HUT_SIZE, Station.SOLID_LAYER)

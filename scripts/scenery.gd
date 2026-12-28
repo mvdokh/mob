@@ -123,6 +123,7 @@ func _foliage(picture: Texture2D, color: Color, sway: float) -> ShaderMaterial:
 	material.set_shader_parameter("leaf", picture)
 	material.set_shader_parameter("color", color)
 	material.set_shader_parameter("sway", sway)
+	material.set_shader_parameter("noise", Textures.noise())
 	return material
 
 

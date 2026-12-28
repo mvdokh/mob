@@ -110,9 +110,8 @@ func resume() -> void:
 	Settings.save()
 
 
-## The game waits while you look at it.
+## The game goes on while you look at it.
 func open_map() -> void:
-	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	hud.show_map()
 

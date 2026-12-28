@@ -286,6 +286,68 @@ func case_ground_changes_speed() -> void:
 	check(speeds.road > speeds.plains and speeds.plains > speeds.forest and speeds.forest > speeds.marsh, "roads are fastest, marsh slowest: %s" % str(speeds))
 
 
+func case_nobody_of_yours_gets_slower() -> void:
+	var w := worker(1)
+	key(KEY_W, true)
+	key(KEY_SHIFT, true)
+	var speeds := {}
+	for biome in 4:
+		var at := _flat_spot_in(biome)
+		if at == Vector3.INF:
+			continue
+		player.global_position = at + Vector3.UP * 0.1
+		await frames(30)
+		speeds[WorldPlan.BIOME_NAMES[biome]] = snappedf(Vector2(player.velocity.x, player.velocity.z).length(), 0.1)
+		w.global_position = at
+		check(w._ground_speed() >= 1.0, "your people don't slow down in %s" % WorldPlan.BIOME_NAMES[biome])
+	key(KEY_W, false)
+	key(KEY_SHIFT, false)
+	check(speeds.size() >= 3 and speeds.values().min() == speeds.values().max(), "you run just as fast everywhere: %s" % str(speeds))
+
+
+## Somewhere with ten level meters in every direction.
+func _flat_spot_in(biome: int) -> Vector3:
+	for i in range(0, world.plan.heights.size(), 3):
+		if world.plan.steps[i] < 0 or world.plan.biomes[i] != biome:
+			continue
+		var at := world.plan.point(i)
+		var is_level := true
+		for turn in 8:
+			is_level = is_level and world.is_open(at, at + Vector3.FORWARD.rotated(Vector3.UP, turn * PI / 4.0) * 10.0)
+		if is_level:
+			return at
+	return Vector3.INF
+
+
+func case_eighty_followers() -> void:
+	await _load_land(4)
+	while squad.workers.size() < 80:
+		squad.settle(Vector3(randf_range(-9, 9), 0, randf_range(4, 14)))
+	await frames(30)
+	squad.order_follow(squad.workers.duplicate())
+	var way := _route(world.get_world_3d().navigation_map, player.global_position, world.walkable_point(site.camps[0].global_position))
+	player.set_physics_process(false)
+	var next := 1
+	var farthest := 0.0
+	for f in 60 * 12:  # Run along the way there at full speed.
+		var left := 9.0 / 60.0
+		while left > 0.0 and next < way.size():
+			var to := (way[next] - player.global_position) * Vector3(1, 0, 1)
+			var step := minf(left, to.length())
+			player.global_position = world.on_ground(player.global_position + to.normalized() * step)
+			left -= maxf(step, 0.001)
+			if to.length() <= step + 0.001:
+				next += 1
+		await physics_frame
+		if f > 60 * 4 and f % 30 == 0:
+			for w in squad.workers:
+				farthest = maxf(farthest, w.global_position.distance_to(player.global_position))
+	check(farthest < 60.0, "nobody is ever left behind, farthest %.0f m" % farthest)
+	await frames(60 * 6)
+	farthest = squad.workers.map(func(w: Worker) -> float: return w.global_position.distance_to(player.global_position)).max()
+	check(farthest < 45.0, "everyone gathers when you stop, farthest %.0f m" % farthest)
+
+
 func case_raiders_take_outposts_on_the_way() -> void:
 	for w in squad.workers.duplicate():
 		w.take_damage(100)

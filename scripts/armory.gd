@@ -33,11 +33,5 @@ func _spot(index: int) -> Vector3:
 
 
 func _model(parent: Node3D) -> void:
-	Shapes.box(parent, Vector3(2.4, 0.15, 0.5), Vector3(0, 1.1, 0), Color(0.36, 0.27, 0.18))
-	for x: float in [-1.1, 1.1]:
-		Shapes.box(parent, Vector3(0.15, 1.2, 0.5), Vector3(x, 0.6, 0), Color(0.36, 0.27, 0.18))
-	for i in 5:
-		var x := (i - 2) * 0.42
-		Shapes.cylinder(parent, 0.03, 0.03, 2.0, Vector3(x, 1.0, 0.15), Color(0.45, 0.34, 0.22))
-		Shapes.cylinder(parent, 0.0, 0.09, 0.35, Vector3(x, 2.15, 0.15), Color(0.85, 0.87, 0.9))
-	Torch.post(parent, Vector3(1.6, 0, 0))
+	Kit.show(parent, VillagePlans.armory())
+	Torch.post(parent, Vector3(2.2, 0, 0.2))

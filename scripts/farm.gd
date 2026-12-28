@@ -32,5 +32,6 @@ func _model(parent: Node3D) -> void:
 	for row in 5:
 		Shapes.box(parent, Vector3(size.x - 0.4, 0.10, 0.42), Vector3(0, 0.10, (row - 2) * size.z / 5.0), Color(0.36, 0.28, 0.20))
 	Shapes.crops(parent, size, 5)
+	Kit.show(parent, VillagePlans.field(size))
 	for side: float in [-1.0, 1.0]:
 		Torch.post(parent, Vector3(size.x / 2.0 + 0.25, 0, size.z / 2.0 + 0.25) * side)

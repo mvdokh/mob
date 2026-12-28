@@ -13,6 +13,10 @@ func _draw() -> void:
 	var c := size / 2.0
 	draw_circle(c, 3.0, Color(0, 0, 0, 0.5))
 	draw_circle(c, 2.0, Color.WHITE)
+	var left := commander.player.fuel / Player.FUEL
+	if left < 1.0:  # What's left in the jetpack.
+		draw_arc(c, 24.0, PI * 0.25, PI * 0.75, 20, Color(0, 0, 0, 0.45), 5.0, true)
+		draw_arc(c, 24.0, PI * 0.75 - PI * 0.5 * left, PI * 0.75, 20, Guide.HOT if left < 0.25 else Color.WHITE, 3.0, true)
 	var fire := commander.aim_station as Outpost
 	if commander.aimed_pickup:
 		draw_arc(c, 12.0, 0, TAU, 32, Worker.ACCENT, 2.5, true)

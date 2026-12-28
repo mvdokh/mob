@@ -18,6 +18,9 @@ func _ready() -> void:
 	if Items.is_held(item):  # Lying on its side.
 		thing.rotation = Vector3(0, PI / 2.0 - 0.3, PI / 2.0)
 		thing.position = Vector3(-0.25, 0.05, 0)
+		if item == Items.Kind.BOMBS:
+			thing.rotation = Vector3.ZERO
+			thing.position = Vector3(0, 0.06, 0)
 	elif item == Items.Kind.SPYGLASS:
 		thing.rotation.y = 0.8
 		thing.position.y = 0.04

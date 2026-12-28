@@ -309,3 +309,45 @@ func case_tutorial_can_be_skipped() -> void:
 	check("Tab" in guide.hint, "it says how: %s" % guide.hint)
 	await tap(KEY_TAB)
 	check(guide.tutorial == null and not raids.waiting and not Settings.tutorial, "Tab ends it")
+
+
+## Naming a class there once made the game turn away its own people: nobody could work at the
+## armory or the farms until it was started again.
+func case_unnamed_functions_take_anyone() -> void:
+	var names := ProjectSettings.get_global_class_list().map(func(c: Dictionary) -> String: return c.class) + ["Node", "Node3D"]
+	var picky := RegEx.create_from_string("\\bfunc\\([^)]*: (%s)\\b" % "|".join(names))
+	var found: Array[String] = []
+	for file in DirAccess.get_files_at("res://scripts"):
+		if file.ends_with(".gd"):
+			for m in picky.search_all(FileAccess.get_file_as_string("res://scripts/" + file)):
+				found.append("%s: %s" % [file, m.get_string()])
+	check(found.is_empty(), "no unnamed function names a class: %s" % str(found))
+
+
+func case_light_gives_way_and_comes_back() -> void:
+	var sharp: Sharpness = main.get_node("Sharpness")
+	var air: Environment = main.get_node("Environment").environment
+	var sun: DirectionalLight3D = main.get_node("Sun")
+	sharp.set_process(false)
+	Settings.detail = Settings.Detail.AUTO
+	sharp.refresh()
+	check(sharp.light == Sharpness.Light.FINEST and air.ssao_enabled, "it starts with the finest light")
+	for i in 25:
+		sharp.adapt(40.0, 0.1)
+	check(sharp.light == Sharpness.Light.FINE and not air.ssao_enabled and sun.light_angular_distance > 0.0, "when it's slow, the shade in corners goes first and soft shadows stay")
+	for i in 25:
+		sharp.adapt(40.0, 0.1)
+	check(sharp.light == Sharpness.Light.PLAIN and sun.shadow_enabled, "then the soft shadows, but never all shadows")
+	for i in 400:
+		sharp.adapt(60.0, 0.1)
+	check(sharp.light == Sharpness.Light.FINEST, "it all comes back once it runs smoothly")
+	for i in 25:
+		sharp.adapt(40.0, 0.1)
+	for i in 400:
+		sharp.adapt(60.0, 0.1)
+	check(sharp.light == Sharpness.Light.FINE, "but slower each time, so it doesn't flicker")
+	Settings.detail = Settings.Detail.LOW
+	sharp.refresh()
+	check(sharp.light == Sharpness.Light.PLAIN, "Low stays plain")
+	Settings.detail = Settings.Detail.AUTO
+	sharp.refresh()

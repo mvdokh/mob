@@ -7,6 +7,9 @@ uniform vec3 color : source_color = vec3(0.24, 0.36, 0.18);
 uniform float sway = 0.10;
 global uniform float wetness;
 global uniform float windy;
+uniform sampler2D noise : repeat_enable, filter_linear;
+
+#include "clouds.gdshaderinc"
 
 varying vec3 tint;
 
@@ -18,7 +21,7 @@ void vertex() {
 	VERTEX.x += wind * sway * windy * lift * lift;
 	VERTEX += NORMAL * 0.03 * windy * sin(TIME * 3.1 + dot(VERTEX, vec3(3.0, 2.0, 4.0)));
 	// COLOR.r is darker deep inside the crown.
-	tint = color * mix(vec3(0.80, 0.95, 0.80), vec3(1.28, 1.10, 0.86), luck) * COLOR.r * (1.0 - 0.22 * wetness);
+	tint = color * mix(vec3(0.80, 0.95, 0.80), vec3(1.28, 1.10, 0.86), luck) * COLOR.r * (1.0 - 0.22 * wetness) * under_clouds(root.xz);
 }
 
 void fragment() {
@@ -29,5 +32,5 @@ void fragment() {
 	ALPHA_ANTIALIASING_EDGE = 0.3;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(leaf, 0));
 	ROUGHNESS = 1.0;
-	BACKLIGHT = tint * 0.45;
+	BACKLIGHT = tint * vec3(0.95, 1.05, 0.45);
 }

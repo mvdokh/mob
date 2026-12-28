@@ -257,3 +257,16 @@ t = seconds(L)
 roll = np.convolve(rng.standard_normal(len(t)), np.ones(90) / 90, "same") * 6
 shape = np.clip(t / 0.25, 0, 1) * np.exp(-t / 1.5) * (0.65 + 0.35 * np.sin(2 * np.pi * 1.7 * t + 1.0) * np.sin(2 * np.pi * 0.6 * t))
 save("thunder", fade(np.convolve(roll, np.ones(12) / 12, "same") * shape, 0.02, 0.8), 0.8)
+
+# --- Bombs and the jetpack ---
+
+L = 2.2
+t = seconds(L)
+crack = rng.standard_normal(len(t)) * np.exp(-t / 0.05)
+thump = np.sin(2 * np.pi * (34 * t + 26 * (1 - np.exp(-t / 0.10)))) * np.exp(-t / 0.42)
+debris = np.convolve(rng.standard_normal(len(t)), np.ones(24) / 24, "same") * 4 * np.exp(-t / 0.5)
+save("boom", fade(room(0.8 * crack + 2.0 * thump + 0.9 * debris, 1.4, 0.35)[:len(t)], 0.001, 0.9), 0.9)
+L = 3
+roar = noise(L, band(110, 900))
+whine = noise(L, band(1500, 5200))
+save("jet", roar / roar.std() * (0.85 + 0.15 * swell(L, [5, 9, 14])) + whine / whine.std() * 0.35, 0.5)

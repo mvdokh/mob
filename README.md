@@ -19,7 +19,7 @@ Only the Mac version has been tested, on an Apple M4. If the Windows or Linux on
 
 1. Press `E` to add people. They farm, build, pick up spears and defend home by themselves.
 2. Look at a place and right-click to send someone there. Lighting cold fires makes room for more people.
-3. Search houses for tools, guns and supplies.
+3. Search houses, upstairs too, for tools, guns and supplies. There's a jetpack in one close to home.
 4. Press `M` for the map. It shows how many fighters each red camp takes, and clicking one of your fires takes you there.
 5. When you have enough fighters, right-click a camp's fire and go with them.
 
@@ -34,9 +34,10 @@ A game takes roughly 15 to 30 minutes and saves itself as you go. There's a shor
 | Key | Action |
 |---|---|
 | `W` `A` `S` `D`, `Shift`, mouse | Move, run, look |
+| `Space` | Jump. With the jetpack, hold it to fly |
 | Left click | Hit, shoot, take, light a fire |
 | Right click | Send people, or attack |
-| `1` to `8`, mouse wheel | Switch what you're holding |
+| `1` to `9`, `0`, `-`, mouse wheel | Switch what you're holding |
 | `E` | Add people |
 | `Q` / `G` | Pick your whole mob / your fighters |
 | `F` / `R` | Follow me / back to work |

@@ -404,6 +404,8 @@ func _share_out_loot() -> void:
 			loot.append(Items.TREASURES[int(place)])
 		loot.append(Items.Kind.BULLETS if i == 0 else Items.EXTRAS[_rng.randi() % Items.EXTRAS.size()])
 		loot.append(Items.EXTRAS[(i + 1) % Items.EXTRAS.size()])
+		if Items.FINDS.has(i):
+			loot.push_front(Items.FINDS[i])
 		buildings[i].loot = loot
 
 

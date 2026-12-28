@@ -7,9 +7,18 @@ enum Kind {
 	BOOTS, SPYGLASS,                                           ## Always on.
 	HOES, AXES, HAMMERS, RIFLES,                               ## For your people.
 	SUPPLIES, BULLETS, MEDKIT,                                 ## Used up.
+	JETPACK, SWORD, BOMBS, LAUNCHER, ARMOR, SHIELDS,           ## Saved games count on the order, so new things go last.
 }
 
-const HAND_KINDS := 8
+## What you can hold, in the order of the keys that take it out.
+const HANDS: Array[int] = [
+	Kind.SPEAR, Kind.AXE, Kind.PICKAXE, Kind.HAMMER, Kind.BOW, Kind.PISTOL, Kind.RIFLE, Kind.SHOTGUN,
+	Kind.SWORD, Kind.BOMBS, Kind.LAUNCHER,
+]
+const KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS]
+const WORN: Array[int] = [Kind.BOOTS, Kind.SPYGLASS, Kind.JETPACK, Kind.ARMOR]
+## The finest things, and which house has them, counting from the one closest to home.
+const FINDS: Dictionary[int, int] = {1: Kind.JETPACK, 3: Kind.SWORD, 6: Kind.BOMBS, 8: Kind.ARMOR, 12: Kind.LAUNCHER, 14: Kind.SHIELDS}
 ## One of each lies somewhere on every land, the first ones closest to home.
 const TREASURES: Array[int] = [
 	Kind.PISTOL, Kind.AXE, Kind.HOES, Kind.BOOTS, Kind.RIFLES, Kind.SHOTGUN, Kind.HAMMER, Kind.BOW, Kind.AXES,
@@ -39,6 +48,12 @@ const WORDS := {
 	Kind.SUPPLIES: ["Supplies", "+15"],
 	Kind.BULLETS: ["Bullets", "+12"],
 	Kind.MEDKIT: ["Medkit", "Heals everyone"],
+	Kind.JETPACK: ["Jetpack", "Hold Space to fly"],
+	Kind.SWORD: ["Sword", "Hits everyone in front of you"],
+	Kind.BOMBS: ["Bombs", "The armory makes you more"],
+	Kind.LAUNCHER: ["Rocket launcher", "Fires your bombs far away"],
+	Kind.ARMOR: ["Armor", "Hits hurt you half as much"],
+	Kind.SHIELDS: ["Crate of shields", "Your fighters get hurt less"],
 }
 
 
@@ -51,16 +66,20 @@ static func use(kind: int) -> String:
 
 
 static func is_held(kind: int) -> bool:
-	return kind < HAND_KINDS
+	return kind in HANDS
 
 
 ## You keep these. Everything else goes to your people.
 static func is_for_you(kind: int) -> bool:
-	return kind <= Kind.SPYGLASS
+	return kind in HANDS or kind in WORN
 
 
 static func is_gun(kind: int) -> bool:
 	return kind in [Kind.PISTOL, Kind.RIFLE, Kind.SHOTGUN]
+
+
+static func uses_bombs(kind: int) -> bool:
+	return kind in [Kind.BOMBS, Kind.LAUNCHER]
 
 
 ## Builds a thing you can hold, pointing along -Z with your hand at the origin.
@@ -110,9 +129,9 @@ static func model(parent: Node3D, kind: int) -> Node3D:
 				Shapes.cylinder(thing, 0.055, 0.05, 0.22, Vector3(side, 0.15, 0.02), wood)
 				Shapes.box(thing, Vector3(0.09, 0.07, 0.24), Vector3(side, 0.035, -0.04), dark)
 		Kind.SPYGLASS:
-			_rod(thing, 0.036, 0.030, 0.18, Vector3(0, 0, -0.18), Color(0.62, 0.47, 0.20))
+			_rod(thing, 0.036, 0.030, 0.18, Vector3(0, 0, -0.18), Shapes.BRASS)
 			_rod(thing, 0.028, 0.024, 0.18, Vector3(0, 0, 0.0), wood)
-			_rod(thing, 0.026, 0.026, 0.02, Vector3(0, 0, 0.10), Color(0.62, 0.47, 0.20))
+			_rod(thing, 0.026, 0.026, 0.02, Vector3(0, 0, 0.10), Shapes.BRASS)
 		Kind.HOES, Kind.AXES, Kind.HAMMERS, Kind.RIFLES:
 			_crate(thing, Vector3(0.95, 0.32, 0.5), kind == Kind.RIFLES)
 			var inside: int = {Kind.HOES: Kind.SPEAR, Kind.AXES: Kind.AXE, Kind.HAMMERS: Kind.HAMMER, Kind.RIFLES: Kind.RIFLE}[kind]
@@ -133,6 +152,56 @@ static func model(parent: Node3D, kind: int) -> Node3D:
 			Shapes.box(thing, Vector3(0.36, 0.22, 0.20), Vector3(0, 0.11, 0), Color(0.86, 0.84, 0.78))
 			Shapes.box(thing, Vector3(0.15, 0.045, 0.205), Vector3(0, 0.11, 0), Color(0.78, 0.13, 0.12))
 			Shapes.box(thing, Vector3(0.045, 0.15, 0.205), Vector3(0, 0.11, 0), Color(0.78, 0.13, 0.12))
+		Kind.JETPACK:
+			for side: float in [-0.13, 0.13]:
+				Shapes.cylinder(thing, 0.105, 0.105, 0.46, Vector3(side, 0.40, 0), steel)
+				Shapes.cylinder(thing, 0.03, 0.105, 0.10, Vector3(side, 0.68, 0), Color(0.70, 0.22, 0.15))
+				Shapes.cylinder(thing, 0.05, 0.03, 0.06, Vector3(side, 0.14, 0), dark)
+				Shapes.cylinder(thing, 0.045, 0.095, 0.13, Vector3(side, 0.07, 0), dark)
+				for up: float in [0.27, 0.52]:
+					Shapes.cylinder(thing, 0.110, 0.110, 0.03, Vector3(side, up, 0), Shapes.BRASS)
+				Shapes.box(thing, Vector3(0.045, 0.52, 0.02), Vector3(side * 0.8, 0.42, 0.13), wood)
+			Shapes.box(thing, Vector3(0.16, 0.30, 0.10), Vector3(0, 0.40, 0), dark)
+			Shapes.cylinder(thing, 0.045, 0.045, 0.02, Vector3(0, 0.47, -0.06), Color(0.86, 0.83, 0.75)).rotation.x = PI / 2.0
+		Kind.SWORD:
+			_rod(thing, 0.016, 0.016, 0.17, Vector3(0, 0, 0.0), wood)
+			Shapes.box(thing, Vector3(0.05, 0.20, 0.035), Vector3(0, 0, -0.10), Shapes.BRASS)
+			Shapes.box(thing, Vector3(0.012, 0.052, 0.78), Vector3(0, 0, -0.50), steel)
+			Shapes.box(thing, Vector3(0.018, 0.016, 0.66), Vector3(0, 0, -0.45), steel.darkened(0.25))
+			Shapes.box(thing, Vector3(0.011, 0.037, 0.037), Vector3(0, 0, -0.89), steel).rotation.x = PI / 4.0
+			Shapes.cylinder(thing, 0.026, 0.026, 0.04, Vector3(0, 0, 0.10), Shapes.BRASS).rotation.x = PI / 2.0
+		Kind.BOMBS:
+			var ball := SphereMesh.new()
+			ball.radius = 0.095
+			ball.height = 0.19
+			ball.radial_segments = 20
+			ball.rings = 10
+			Shapes.add(thing, ball, Vector3(0, 0.04, -0.03), Shapes.material(dark))
+			Shapes.cylinder(thing, 0.028, 0.032, 0.035, Vector3(0, 0.145, -0.03), steel)
+			Shapes.cylinder(thing, 0.007, 0.007, 0.07, Vector3(0.012, 0.19, -0.03), Color(0.72, 0.62, 0.44)).rotation.z = -0.4
+			Shapes.cylinder(thing, 0.012, 0.012, 0.02, Vector3(0.028, 0.225, -0.03), Color(1.0, 0.62, 0.20), true)
+		Kind.LAUNCHER:
+			_rod(thing, 0.062, 0.062, 0.95, Vector3(0, 0.05, -0.12), Color(0.33, 0.37, 0.27))
+			_rod(thing, 0.062, 0.085, 0.10, Vector3(0, 0.05, -0.63), dark)
+			_rod(thing, 0.090, 0.062, 0.10, Vector3(0, 0.05, 0.39), dark)
+			for z: float in [-0.36, 0.10]:
+				_rod(thing, 0.067, 0.067, 0.03, Vector3(0, 0.05, z), Shapes.BRASS)
+			Shapes.box(thing, Vector3(0.034, 0.12, 0.045), Vector3(0, -0.06, 0.0), wood).rotation.x = -0.25
+			Shapes.box(thing, Vector3(0.034, 0.10, 0.045), Vector3(0, -0.05, -0.32), wood)
+			Shapes.box(thing, Vector3(0.012, 0.08, 0.012), Vector3(0, 0.14, -0.40), dark)
+		Kind.ARMOR:
+			Shapes.cylinder(thing, 0.20, 0.17, 0.30, Vector3(0, 0.30, 0), steel).scale.z = 0.68
+			Shapes.cylinder(thing, 0.17, 0.19, 0.16, Vector3(0, 0.08, 0), steel.darkened(0.12)).scale.z = 0.70
+			for side: float in [-1.0, 1.0]:
+				Shapes.cylinder(thing, 0.05, 0.10, 0.10, Vector3(side * 0.22, 0.45, 0), steel)
+				Shapes.box(thing, Vector3(0.05, 0.03, 0.26), Vector3(side * 0.11, 0.46, 0), wood)
+			Shapes.box(thing, Vector3(0.03, 0.28, 0.02), Vector3(0, 0.30, -0.135), Shapes.BRASS)
+		Kind.SHIELDS:
+			_crate(thing, Vector3(0.95, 0.32, 0.5), false)
+			for i in 4:
+				var disc := Shapes.cylinder(thing, 0.25, 0.25, 0.04, Vector3(-0.27 + i * 0.18, 0.38, 0), [Color(0.26, 0.44, 0.66), Shapes.BRASS][i % 2])
+				disc.rotation.z = PI / 2.0 - 0.12
+				Shapes.cylinder(thing, 0.07, 0.07, 0.08, disc.position, steel).rotation.z = PI / 2.0 - 0.12
 	return thing
 
 

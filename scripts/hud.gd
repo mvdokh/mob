@@ -83,16 +83,19 @@ func show_loading() -> void:
 
 func show_map() -> void:
 	map.open()
-	$Play.visible = false
+	$Play/Crosshair.visible = false
 
 
 func show_pause(paused: bool) -> void:
+	map.put_away()
+	$Play/Crosshair.visible = true
 	menu.visible = paused
 	menu.open("main")
 	$Play.visible = not paused
 
 
 func show_end(won: bool, summary: String) -> void:
+	map.put_away()
 	$Play.visible = false
 	menu.visible = false
 	_end.visible = true

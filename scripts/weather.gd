@@ -29,13 +29,13 @@ const SKIES := [
 	{at = -13.0, zenith = Color(0.045, 0.075, 0.17), horizon = Color(0.13, 0.19, 0.32), away = Color(0.12, 0.17, 0.30),
 		light = Color(1.0, 0.45, 0.20), energy = 0.0, cloud = Color(0.22, 0.27, 0.40), shade = Color(0.09, 0.12, 0.21), level = Color(0.09, 0.12, 0.20)},
 	{at = -5.0, zenith = Color(0.09, 0.14, 0.32), horizon = Color(0.74, 0.38, 0.30), away = Color(0.22, 0.25, 0.42),
-		light = Color(1.0, 0.45, 0.20), energy = 0.0, cloud = Color(0.68, 0.38, 0.40), shade = Color(0.20, 0.19, 0.32), level = Color(0.26, 0.24, 0.32)},
-	{at = 2.0, zenith = Color(0.17, 0.26, 0.52), horizon = Color(1.0, 0.60, 0.30), away = Color(0.50, 0.50, 0.66),
-		light = Color(1.0, 0.52, 0.24), energy = 1.1, cloud = Color(1.0, 0.66, 0.46), shade = Color(0.45, 0.38, 0.50), level = Color(0.62, 0.50, 0.48)},
-	{at = 11.0, zenith = Color(0.17, 0.34, 0.64), horizon = Color(0.90, 0.78, 0.66), away = Color(0.64, 0.71, 0.82),
-		light = Color(1.0, 0.80, 0.58), energy = 1.45, cloud = Color(1.0, 0.91, 0.80), shade = Color(0.58, 0.59, 0.69), level = Color(0.92, 0.85, 0.78)},
-	{at = 26.0, zenith = Color(0.16, 0.36, 0.68), horizon = Color(0.66, 0.77, 0.86), away = Color(0.66, 0.77, 0.86),
-		light = Color(1.0, 0.94, 0.84), energy = 1.5, cloud = Color(1.0, 0.98, 0.95), shade = Color(0.60, 0.67, 0.76), level = Color(1.0, 1.0, 1.0)},
+		light = Color(1.0, 0.45, 0.20), energy = 0.0, cloud = Color(0.80, 0.40, 0.40), shade = Color(0.20, 0.19, 0.32), level = Color(0.26, 0.24, 0.32)},
+	{at = 2.0, zenith = Color(0.15, 0.25, 0.55), horizon = Color(1.0, 0.55, 0.22), away = Color(0.47, 0.45, 0.66),
+		light = Color(1.0, 0.48, 0.18), energy = 2.3, cloud = Color(1.0, 0.60, 0.38), shade = Color(0.42, 0.33, 0.50), level = Color(0.62, 0.50, 0.48)},
+	{at = 11.0, zenith = Color(0.13, 0.31, 0.66), horizon = Color(0.98, 0.78, 0.55), away = Color(0.58, 0.68, 0.84),
+		light = Color(1.0, 0.72, 0.42), energy = 2.7, cloud = Color(1.0, 0.91, 0.80), shade = Color(0.58, 0.59, 0.69), level = Color(0.92, 0.85, 0.78)},
+	{at = 26.0, zenith = Color(0.10, 0.32, 0.72), horizon = Color(0.60, 0.76, 0.90), away = Color(0.60, 0.76, 0.90),
+		light = Color(1.0, 0.91, 0.76), energy = 2.35, cloud = Color(1.0, 0.98, 0.95), shade = Color(0.60, 0.67, 0.76), level = Color(1.0, 1.0, 1.0)},
 ]
 
 ## For anything that looks different in the dark, like torches. From 0 to 1.
@@ -58,6 +58,12 @@ var _luck := RandomNumberGenerator.new()  ## Its own dice, so the weather never 
 var _drops: MultiMeshInstance3D
 var _splashes: MultiMeshInstance3D
 var _sky: ShaderMaterial
+var _rays := SunRays.new()
+
+var rays_allowed := true:
+	set(value):
+		rays_allowed = value
+		_rays.allowed = value
 var _torch_clock := 0.0
 var _spark := RandomNumberGenerator.new()  ## For the sky's own surprises.
 var _aurora := 1.0
@@ -82,6 +88,8 @@ func _ready() -> void:
 	_splashes = _add_rain(preload("res://shaders/splash.gdshader"), Vector2(0.10, 0.07), SPLASHES)
 	world.show_heights(_splashes.multimesh.mesh.material)
 	add_child(Flyers.new())
+	if not _rays.is_inside_tree():
+		add_child(_rays)
 	_next_spell()
 	_read_arguments()
 	_apply()
@@ -226,12 +234,12 @@ func _apply() -> void:
 	else:  # One lamp does for both, since they're never up together.
 		sun.basis = Basis.looking_at(-to_moon)
 		sun.light_color = MOONLIGHT
-		sun.light_energy = 0.42 * night * (1.0 - 0.6 * clouds) * (1.0 - 0.4 * mist)
+		sun.light_energy = 0.62 * night * (1.0 - 0.6 * clouds) * (1.0 - 0.4 * mist)
 
 	var air := environment.environment
 	air.ambient_light_color = Color(0.36, 0.46, 0.74)
 	air.ambient_light_sky_contribution = lerpf(1.0, 0.45, night)
-	air.ambient_light_energy = lerpf(1.0, 0.75, night) + (0.15 + 0.30 * night) * clouds
+	air.ambient_light_energy = lerpf(0.92, 0.80, night) + (0.30 + 0.30 * night) * clouds
 	var shimmer := _aurora * night * (1.0 - clouds) * (1.0 - mist) * (0.85 + 0.15 * sin(hour * 9.0))
 	air.ambient_light_color = air.ambient_light_color.lerp(Color(0.30, 0.68, 0.58), 0.45 * shimmer)
 	air.ambient_light_energy += 0.7 * _flash * _flash
@@ -239,7 +247,13 @@ func _apply() -> void:
 	var haze := away.lerp(horizon, 0.35)
 	air.fog_light_color = haze
 	air.fog_density = 0.0011 + 0.0022 * rain + 0.0060 * mist
-	air.fog_sun_scatter = 0.15 * hidden * (1.0 - dark)
+	air.fog_sun_scatter = 0.28 * hidden * (1.0 - dark)
+	# Low sun makes the longest beams. A little haze makes them stronger, a lot hides them.
+	var low := 1.0 - smoothstep(8.0, 40.0, height)
+	if height > -5.0:
+		_rays.shine(to_sun, look.light, (0.34 + 0.52 * low) * smoothstep(-4.0, 1.0, height) * (1.0 - 0.9 * clouds) * (1.0 - 0.5 * mist))
+	else:
+		_rays.shine(to_moon, MOONLIGHT, 0.16 * night * (1.0 - 0.9 * clouds))
 
 	_sky.set_shader_parameter("zenith", zenith)
 	_sky.set_shader_parameter("horizon", horizon)
@@ -263,6 +277,7 @@ func _apply() -> void:
 	RenderingServer.global_shader_parameter_set(&"wetness", wetness)
 	RenderingServer.global_shader_parameter_set(&"rainfall", rain)
 	RenderingServer.global_shader_parameter_set(&"mist", mist)
+	RenderingServer.global_shader_parameter_set(&"cloud_shadow", 0.40 * hidden * (1.0 - dark))
 	RenderingServer.global_shader_parameter_set(&"windy", 1.0 + 0.9 * rain + 0.3 * clouds - 0.6 * mist)
 	_drops.visible = rain > 0.01
 	_splashes.visible = rain > 0.01

@@ -16,6 +16,8 @@ uniform float sea = -1000.0;
 global uniform float wetness;
 global uniform float rainfall;
 
+#include "clouds.gdshaderinc"
+
 const float CLOSE = 0.42;         // Tiles per meter by your feet,
 const float FAR = 0.085;          // and farther off, where the small ones would blur away.
 const float BUMPY = 20.0;         // Bumps are only worked out this near.
@@ -126,7 +128,7 @@ void fragment() {
 		vec2 rings = texture(bumps, place.xz * 0.8 + TIME * vec2(0.4, -0.3)).xy + texture(bumps, place.xz * 1.1 - TIME * vec2(0.3, 0.5)).xy - 1.0;
 		tilt = mix(tilt, rings * 0.12 * rainfall, puddle);
 	}
-	ALBEDO = color * mix(1.0, 0.55, soaked) * (1.0 - 0.72 * puddle);
+	ALBEDO = color * mix(1.0, 0.55, soaked) * (1.0 - 0.72 * puddle) * under_clouds(place.xz);
 	ROUGHNESS = mix(mix(mix(0.96, 0.82, steep), 0.42, soaked), 0.04, puddle);
 	SPECULAR = 0.3 + 0.2 * max(puddle, soaked * 0.5);
 

@@ -35,6 +35,7 @@ func case_day_turns_to_night() -> void:
 	check(weather.sun.global_basis.z.y > 0.3, "from above")
 	# No jumps in brightness anywhere in the day.
 	var worst := 0.0
+	var brightest := 0.0
 	var last := -1.0
 	for i in 2400:
 		weather.hour = i * 0.01
@@ -42,7 +43,8 @@ func case_day_turns_to_night() -> void:
 		if last >= 0.0:
 			worst = maxf(worst, absf(weather.sun.light_energy - last))
 		last = weather.sun.light_energy
-	check(worst < 0.03, "light changes smoothly, by %.3f at most" % worst)
+		brightest = maxf(brightest, last)
+	check(worst < 0.02 * brightest, "light changes smoothly, by %.1f%% at most" % (100.0 * worst / brightest))
 	_start(10.0, Weather.Kind.CLEAR)
 	var seconds := 0
 	while weather.hour >= 10.0 or seconds < 60:

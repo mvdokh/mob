@@ -110,7 +110,7 @@ func next_attack() -> Outpost:
 func _is_home_safe() -> bool:
 	if raids.phase == Raids.Phase.GATHERING:
 		return false
-	return not raids.party().any(func(r: Raider) -> bool: return r.global_position.distance_to(site.beacon.global_position) < SAFE)
+	return not raids.party().any(func(r) -> bool: return r.global_position.distance_to(site.beacon.global_position) < SAFE)
 
 
 func is_strong_enough(target: Outpost) -> bool:
@@ -118,7 +118,7 @@ func is_strong_enough(target: Outpost) -> bool:
 
 
 func is_under_attack(target: Outpost) -> bool:
-	return squad.workers.any(func(w: Worker) -> bool: return w.is_after(target))
+	return squad.workers.any(func(w) -> bool: return w.is_after(target))
 
 
 ## The one closest to your home, however far that is.
@@ -143,7 +143,7 @@ func _raider_at_the_gates() -> Raider:
 func _is_quiet(place: Vector3) -> bool:
 	if raids.phase == Raids.Phase.GATHERING and raids.camps.any(func(c: Vector3) -> bool: return c.distance_to(place) < CLEAR):
 		return false
-	return not get_tree().get_nodes_in_group(&"raiders").any(func(r: Raider) -> bool: return r.global_position.distance_to(place) < CLEAR)
+	return not get_tree().get_nodes_in_group(&"raiders").any(func(r) -> bool: return r.global_position.distance_to(place) < CLEAR)
 
 
 ## For the tutorial.

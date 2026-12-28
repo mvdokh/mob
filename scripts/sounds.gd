@@ -52,6 +52,16 @@ static func crackle() -> AudioStreamPlayer3D:
 	return voice
 
 
+## The roar of your jetpack. Set its volume to switch it on and off.
+static func roar() -> AudioStreamPlayer:
+	var voice := AudioStreamPlayer.new()
+	voice.add_to_group(&"voices")
+	if enabled:
+		voice.stream = _loop("jet")
+	voice.volume_db = -60.0
+	return voice
+
+
 static func _stream(file: String) -> AudioStreamWAV:
 	if not _streams.has(file):
 		_streams[file] = load("res://sounds/%s.wav" % file)

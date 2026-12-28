@@ -62,8 +62,8 @@ func _is_done() -> bool:
 		WALK: return _walked > 8.0
 		ADD: return workers.size() > _people
 		PICK: return _main.squad.selection().size() >= 3
-		SEND: return workers.any(func(w: Worker) -> bool: return not w.auto)
-		FREE: return workers.all(func(w: Worker) -> bool: return w.auto)
+		SEND: return workers.any(func(w) -> bool: return not w.auto)
+		FREE: return workers.all(func(w) -> bool: return w.auto)
 		HIT: return _player.just_swung()
 		HOUSE: return _player.owned.size() > 1 or _house() == null
 		GOAL: return _goal_left <= 0.0

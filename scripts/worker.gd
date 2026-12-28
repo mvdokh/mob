@@ -10,8 +10,12 @@ enum Doing { FREE, FARMING, GATHERING, BUILDING, FIGHTING, GUARDING, YOURS }
 
 const SPEED := 5.0
 const STROLL_SPEED := 1.8
-const CATCH_UP_SPEED := 9.0       ## Slightly faster than your sprint, so followers never get lost.
-const CATCH_UP_DISTANCE := 6.0
+const CATCH_UP_SPEED := 9.0       ## At least this, and always a bit faster than you, so followers never get lost.
+const FAR_BEHIND := 0.012         ## Faster still for each meter they're behind.
+const LOOK_INTERVAL := 0.25       ## How often a follower checks for a straight way to its place.
+const STRAIGHT_RANGE := 40.0
+const DETOUR_SLACK := 2.0         ## On a detour, its place has to move this far before it looks for a new way,
+const DETOUR_SHARE := 0.15        ## or this share of the distance still to go.
 const MARCH_SPEED := 7.5          ## With a long way to go and nobody to fight.
 const MARCH_DISTANCE := 30.0
 const ARRIVE_DISTANCE := 0.35
@@ -49,8 +53,10 @@ var station: Station              ## Where they work, or are on their way to wor
 var site: Site
 var armed := false
 var has_rifle := false            ## Shoots from a distance, and still has the spear up close.
+var _blocked := 0                 ## Damage so far toward the next point a shield stops.
 var perched := false              ## Up in a tower: can shoot, can't be reached.
 var rallied := false              ## You're close by, so they fight faster.
+var catch_up := CATCH_UP_SPEED    ## Set by the squad, from how fast you are.
 var next_stroll := 0.0            ## When the foreman may send them wandering again.
 var heals_fast := false           ## Herbs, or resting by your fire.
 var selected := false:
@@ -73,6 +79,8 @@ var _pastime_ends := 0
 var _partner: Worker              ## Who they're chatting with.
 var _is_rock := false             ## What they gather from is a rock, not a tree.
 var _next_look := 0
+var _look_wait := randf() * LOOK_INTERVAL
+var _is_clear := false            ## Nothing between a follower and its place.
 var _sees_foe := false
 var _color: Color = TUNICS.pick_random()
 
@@ -154,6 +162,19 @@ func arm() -> void:
 	damage = 3
 	_refresh_look()
 	dismiss()
+
+
+## A shield stops every third point.
+func take_damage(amount: int) -> void:
+	if armed and site.has_tools(Items.Kind.SHIELDS):
+		_blocked += amount
+		@warning_ignore("integer_division")
+		amount -= _blocked / 3
+		_blocked %= 3
+	if amount > 0:
+		super(amount)
+	else:
+		Sounds.play("mine", aim_center(), -10.0)
 
 
 func take_rifle() -> void:
@@ -334,12 +355,33 @@ func _wanted_velocity(delta: float) -> Vector3:
 		if not _moving:
 			return Vector3.ZERO
 		_planted = false
+	if order == Order.FOLLOW:
+		return _keep_up(distance, delta)
 	var top_speed := _pace(distance)
-	if order == Order.FOLLOW and distance > CATCH_UP_DISTANCE:
-		top_speed = CATCH_UP_SPEED
-	elif gait == Gait.STROLL:
+	if gait == Gait.STROLL:
 		top_speed = STROLL_SPEED
 	return _steer(target, minf(top_speed, maxf(distance * 4.0, 1.0)))
+
+
+## Straight to your place behind the leader if nothing is in the way, and around it if not.
+func _keep_up(distance: float, delta: float) -> Vector3:
+	_look_wait -= delta
+	if _look_wait <= 0.0:
+		_look_wait = LOOK_INTERVAL
+		_is_clear = distance < STRAIGHT_RANGE and _world.is_open(global_position, target)
+	var speed := minf(catch_up * (1.0 + minf(distance * FAR_BEHIND, 0.4)), maxf(distance * 4.0, 1.0))
+	if _is_clear:
+		_walks_straight = true
+		_has_path = false
+		return _flat(target - global_position).normalized() * speed * _ground_speed()
+	if _just_got_stuck(delta):
+		_squeeze_time = SQUEEZE_TIME
+	return _steer(target, speed, maxf(DETOUR_SLACK, distance * DETOUR_SHARE))
+
+
+## Your people never slow down, whatever they walk on. Roads still help.
+func _ground_speed() -> float:
+	return maxf(1.0, super())
 
 
 func _pace(distance: float) -> float:
@@ -445,6 +487,7 @@ func _die() -> void:
 func _update_pose() -> void:
 	_body.dress(station is Farm, armed)
 	_body.tool = _pick_tool()
+	_body.shield = armed and site.has_tools(Items.Kind.SHIELDS)
 	_body.act = _pick_act()
 	_body.partner = _partner if _body.act == Puppet.Act.TALK else null
 

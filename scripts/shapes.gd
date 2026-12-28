@@ -2,6 +2,9 @@ class_name Shapes
 ## Helpers for building props in code.
 
 
+const BRASS := Color(0.62, 0.47, 0.20)
+
+
 static func material(color: Color, glow := false, grain := true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -20,6 +23,11 @@ static func material(color: Color, glow := false, grain := true) -> StandardMate
 ## no shape needs its own layout.
 static func _add_grain(m: StandardMaterial3D) -> void:
 	var color := m.albedo_color
+	if color.is_equal_approx(BRASS):
+		m.albedo_color = Color(0.92, 0.62, 0.20)
+		m.metallic = 0.55
+		m.roughness = 0.38
+		return
 	if color.s < 0.16 and color.b >= color.r and color.v > 0.5:
 		m.metallic = 0.75
 		m.roughness = 0.36

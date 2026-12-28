@@ -63,4 +63,4 @@ radius = 0.55
 neighbor_distance = 8.0
 max_neighbors = 8
 time_horizon_agents = 0.8
-max_speed = 9.0
+max_speed = 14.0

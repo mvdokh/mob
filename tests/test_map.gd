@@ -18,7 +18,13 @@ func _click_on_map(at: Vector3) -> void:
 
 func case_map_opens_and_closes() -> void:
 	await tap(KEY_M)
-	check(paused and hud.map.visible and not hud.get_node("Play").visible, "M opens it, and the game waits")
+	check(not paused and hud.map.visible, "M opens it, and the game goes on")
+	var before := main.seconds as float
+	var from := player.global_position
+	key(KEY_W, true)
+	await frames(60)
+	key(KEY_W, false)
+	check(main.seconds > before + 0.9 and player.global_position.distance_to(from) > 3.0, "you can walk meanwhile")
 	check(not hud.menu.visible, "without the menu")
 	await tap(KEY_M)
 	check(not paused and not hud.map.visible and hud.get_node("Play").visible, "M closes it")
@@ -81,6 +87,64 @@ func case_land_is_uncovered() -> void:
 	worker(1).global_position = world.on_ground(site.camps[3].global_position)
 	await frames(60)
 	check(scout.seen.count(255) > before, "or your people go")
+
+
+func case_everyone_is_on_the_map() -> void:
+	var fire := _far_fire()
+	site.supplies = 100
+	fire.light()
+	for i in [1, 2, 3]:
+		worker(i).global_position = world.walkable_point(fire.global_position + Vector3(4 + i, 0, 4))
+	worker(4).global_position = world.walkable_point(site.camps[3].global_position * 0.8)
+	await select([5])
+	worker(6).arm()
+	await tap(KEY_M)
+	var counts := {}
+	for crowd in hud.map._crowds:
+		counts[crowd[0]] = crowd[1]
+	check(counts.get(fire.global_position, 0) == 3 and counts.get(site.beacon.global_position, 0) == 2, "a number for each group: %s" % str(counts.values()))
+	check(Map.color_of(worker(5)) == Commander.ORDER_COLOR and Map.color_of(worker(6)) == Map.FIGHTING and Map.color_of(worker(4)) == Map.WORKING, "each color means something")
+	check(hud.map._ground.size.x > 400 and hud.map._trees.multimesh.instance_count == world.plan.trees.size(), "the island is drawn")
+
+
+func case_zooming_the_map() -> void:
+	await tap(KEY_M)
+	var at := site.camps[1].global_position
+	var mouse := hud.map.place(at)
+	for i in 5:
+		await click(MOUSE_BUTTON_WHEEL_UP, root.get_final_transform() * mouse)
+	check(hud.map._zoom > 2.5 and hud.map.place(at).distance_to(mouse) < 30.0, "the wheel zooms in on the mouse: %.1f times, off by %.0f pixels" % [hud.map._zoom, hud.map.place(at).distance_to(mouse)])
+	for i in 9:
+		await click(MOUSE_BUTTON_WHEEL_DOWN, root.get_final_transform() * mouse)
+	check(is_equal_approx(hud.map._zoom, 1.0) and hud.map._frame().get_center().distance_to(hud.map.size / 2.0) < 1.0, "and back out to all of it")
+	check(hud.map.visible and player.global_position.length() < 20.0, "without going anywhere")
+
+
+func case_map_while_things_happen() -> void:
+	await tap(KEY_M)
+	var w := worker(1)
+	var there := world.walkable_point(Vector3(0, 0, 40))
+	w.go_to(there)
+	await frames(60 * 8)
+	check(hud.map.visible and w.global_position.distance_to(there) < 3.0, "people keep going while you look")
+	spawn_raider(world.walkable_point(player.global_position + Vector3(1.6, 0, 0)))
+	await until(func() -> bool: return player.health < Player.MAX_HEALTH, 8.0)
+	check(player.health < Player.MAX_HEALTH, "and raiders can still get to you")
+	player.take_damage(99)
+	await frames(5)
+	check(not hud.map.visible and not player.reading, "being knocked out closes it")
+
+
+func case_menu_over_the_map() -> void:
+	await tap(KEY_M)
+	main.pause()
+	await frames(3)
+	check(paused and hud.menu.visible and not hud.map.visible, "leaving the window puts the map away")
+	main.resume()
+	await tap(KEY_M)
+	main.finish(false)
+	await frames(3)
+	check(not hud.map.visible and hud.get_node("End").visible, "so does the end")
 
 
 func case_long_walks_are_faster() -> void:

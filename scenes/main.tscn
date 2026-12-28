@@ -31,12 +31,13 @@ background_mode = 2
 sky = SubResource("sky")
 ambient_light_source = 3
 ambient_light_energy = 1.0
-tonemap_mode = 2
+tonemap_mode = 3
 tonemap_exposure = 1.0
-tonemap_white = 4.0
+tonemap_white = 6.0
 ssao_enabled = true
-ssao_radius = 1.4
-ssao_intensity = 1.6
+ssao_radius = 1.6
+ssao_intensity = 2.4
+ssao_light_affect = 0.12
 glow_enabled = true
 glow_intensity = 0.5
 glow_bloom = 0.02
@@ -47,6 +48,9 @@ fog_sun_scatter = 0.15
 fog_density = 0.0011
 fog_aerial_perspective = 0.35
 fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.04
+adjustment_saturation = 1.14
 
 [sub_resource type="StandardMaterial3D" id="marker_mat"]
 shading_mode = 0
@@ -83,9 +87,13 @@ transform = Transform3D(0.819152, -0.40558, 0.40558, 0, 0.707107, 0.707107, -0.5
 light_color = Color(1, 0.94, 0.84, 1)
 light_energy = 1.5
 shadow_enabled = true
-shadow_blur = 1.3
+shadow_blur = 1.0
+light_angular_distance = 0.45
 directional_shadow_blend_splits = true
-directional_shadow_max_distance = 110.0
+directional_shadow_max_distance = 170.0
+directional_shadow_split_1 = 0.06
+directional_shadow_split_2 = 0.17
+directional_shadow_split_3 = 0.42
 
 [node name="Sharpness" type="Node" parent="."]
 script = ExtResource("sharpness")

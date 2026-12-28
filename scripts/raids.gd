@@ -40,7 +40,7 @@ func raiders_left() -> int:
 
 ## Everyone on the way to one of your fires, not counting guards and settlers.
 func party() -> Array[Node]:
-	return get_tree().get_nodes_in_group(&"raiders").filter(func(r: Raider) -> bool: return r.duty == Raider.Duty.RAID)
+	return get_tree().get_nodes_in_group(&"raiders").filter(func(r) -> bool: return r.duty == Raider.Duty.RAID)
 
 
 func strength() -> int:

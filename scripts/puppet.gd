@@ -52,7 +52,20 @@ var carrying := false:
 		if carrying != value:
 			carrying = value
 			_bundle.visible = value
+## A round shield, carried on the back.
+var shield := false:
+	set(value):
+		if value and not shield:
+			_shield = _joint(_upper, Vector3(-0.02, 0.27, 0.19))
+			_part(_shield, _cone(0.27, 0.27, 0.035), Vector3.ZERO, _paint(Color(0.26, 0.44, 0.66))).rotation.x = PI / 2.0 + 0.12
+			_part(_shield, _cone(0.285, 0.285, 0.02), Vector3(0, 0, -0.012), _paint(METAL), false).rotation.x = PI / 2.0 + 0.12
+			_part(_shield, _cone(0.05, 0.075, 0.05), Vector3(0, 0, 0.035), _paint(METAL), false).rotation.x = PI / 2.0 + 0.12
+		elif shield and not value:
+			_shield.queue_free()
+		shield = value
+
 var tunic := StandardMaterial3D.new()
+var _shield: Node3D
 
 var _time := randf() * 10.0
 var _phase := randf() * TAU

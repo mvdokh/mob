@@ -88,6 +88,12 @@ static func bullet(on: CanvasItem, at: Vector2, color: Color) -> void:
 	on.draw_colored_polygon(PackedVector2Array([at + Vector2(0, -8), at + Vector2(3, -3), at + Vector2(3, 7), at + Vector2(-3, 7), at + Vector2(-3, -3)]), color)
 
 
+static func bomb(on: CanvasItem, at: Vector2, color: Color) -> void:
+	on.draw_circle(at + Vector2(-1, 2), 7.0, color, true, -1.0, true)
+	on.draw_line(at + Vector2(3, -3), at + Vector2(6, -7), color, 2.5, true)
+	on.draw_circle(at + Vector2(7, -8), 1.8, Color(Worker.ACCENT, color.a), true, -1.0, true)
+
+
 ## Anything you can hold or wear.
 static func item(on: CanvasItem, kind: int, at: Vector2, color: Color) -> void:
 	match kind:
@@ -118,3 +124,19 @@ static func item(on: CanvasItem, kind: int, at: Vector2, color: Color) -> void:
 		Items.Kind.SPYGLASS:
 			on.draw_line(at + Vector2(-8, 6), at + Vector2(0, 0), color, 4.0, true)
 			on.draw_line(at + Vector2(0, 0), at + Vector2(8, -6), color, 7.0, true)
+		Items.Kind.SWORD:
+			on.draw_line(at + Vector2(-5, 5), at + Vector2(9, -9), color, 3.0, true)
+			on.draw_line(at + Vector2(-7, 1), at + Vector2(-1, 7), color, 2.5, true)
+			on.draw_line(at + Vector2(-9, 9), at + Vector2(-5, 5), color, 2.0, true)
+		Items.Kind.BOMBS:
+			bomb(on, at, color)
+		Items.Kind.LAUNCHER:
+			on.draw_line(at + Vector2(-10, 4), at + Vector2(8, -5), color, 6.0, true)
+			on.draw_line(at + Vector2(-2, 1), at + Vector2(0, 8), color, 2.5, true)
+			on.draw_circle(at + Vector2(9, -5.5), 3.6, Color(Worker.ACCENT, color.a), true, -1.0, true)
+		Items.Kind.JETPACK:
+			for side: float in [-1.0, 1.0]:
+				on.draw_line(at + Vector2(side * 4, -6), at + Vector2(side * 4, 4), color, 6.0, true)
+				on.draw_line(at + Vector2(side * 4, 6), at + Vector2(side * 4, 10), Color(Worker.ACCENT, color.a), 2.5, true)
+		Items.Kind.ARMOR:
+			on.draw_colored_polygon(PackedVector2Array([at + Vector2(-8, -8), at + Vector2(-3, -5), at + Vector2(3, -5), at + Vector2(8, -8), at + Vector2(7, 1), at + Vector2(5, 9), at + Vector2(-5, 9), at + Vector2(-7, 1)]), color)
