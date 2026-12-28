@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 GODOT="${GODOT:-godot}"
-rm -rf build
+rm -rf build .godot/exported  # Godot keeps converted scenes, even when a scene inside them changed.
 mkdir -p build/windows build/linux
 touch build/.gdignore
 "$GODOT" --headless --path . --import >/dev/null 2>&1
