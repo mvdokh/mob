@@ -102,8 +102,6 @@ func free_slots() -> int:
 	return slots - crew.size()
 
 
-## In all of the game, unnamed functions don't name the class of what they're given. Godot has
-## been seen to turn away real workers there, now and then, for the whole time a game is open.
 func present() -> Array[Worker]:
 	return crew.filter(func(w) -> bool: return w.order == Worker.Order.WORK)
 

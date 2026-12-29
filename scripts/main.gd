@@ -35,6 +35,8 @@ func _enter_tree() -> void:
 
 
 func _ready() -> void:
+	# Going to full screen on a Mac runs the game for a moment, right in the middle of this.
+	get_tree().paused = true
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	get_tree().auto_accept_quit = false
 	hud.resume_requested.connect(resume)
@@ -63,7 +65,8 @@ func _ready() -> void:
 		resume()
 	else:
 		_set_the_scene(true)
-		pause()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		hud.show_pause(true)
 
 
 ## Behind the start menu nothing happens yet, but the fires burn and people move a little.

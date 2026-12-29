@@ -113,6 +113,7 @@ static func restore(main: Node3D, data: Dictionary) -> void:
 	var player: Player = main.get_node("Player")
 	var stations := _stations(site)
 	var fires := site.fires
+	squad.empty_out()  # First, because anything they were going to build is paid back.
 	main.seconds = data.seconds
 	main.people_lost = data.people_lost
 	site.supplies = data.supplies
@@ -165,7 +166,6 @@ static func restore(main: Node3D, data: Dictionary) -> void:
 		raider.stray = r.stray
 		raider.max_health = r.full
 		raider.health = r.health
-	squad.empty_out()
 	var people: Array[Worker] = []
 	for p: Dictionary in data.people:
 		var w := squad.settle(p.at, true)

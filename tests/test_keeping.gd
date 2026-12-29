@@ -311,17 +311,48 @@ func case_tutorial_can_be_skipped() -> void:
 	check(guide.tutorial == null and not raids.waiting and not Settings.tutorial, "Tab ends it")
 
 
-## Naming a class there once made the game turn away its own people: nobody could work at the
-## armory or the farms until it was started again.
-func case_unnamed_functions_take_anyone() -> void:
-	var names := ProjectSettings.get_global_class_list().map(func(c: Dictionary) -> String: return c.class) + ["Node", "Node3D"]
-	var picky := RegEx.create_from_string("\\bfunc\\([^)]*: (%s)\\b" % "|".join(names))
-	var found: Array[String] = []
-	for file in DirAccess.get_files_at("res://scripts"):
-		if file.ends_with(".gd"):
-			for m in picky.search_all(FileAccess.get_file_as_string("res://scripts/" + file)):
-				found.append("%s: %s" % [file, m.get_string()])
-	check(found.is_empty(), "no unnamed function names a class: %s" % str(found))
+## Stations used to keep the places of people who were swapped for saved ones. Nobody could
+## work there from then on.
+func case_going_on_frees_every_place() -> void:
+	site.supplies = 60
+	var data := SaveGame.collect(main)
+	var tower: Station = site.get_node("Tower1")
+	var farm2: Station = site.get_node("Farm2")
+	for i in 4:
+		squad.order_station([site.get_node("Farm"), site.get_node("Armory"), farm2, tower][i], [worker(i + 1)] as Array[Worker])
+	check(site.supplies < 60 and farm2.crew.size() == 1, "people are on their way, and the tower is paid for")
+	await SaveGame.restore(main, data)
+	await frames(5)
+	var gone := SaveGame._stations(site).filter(func(s) -> bool:
+		return s.crew.any(func(w) -> bool: return not is_instance_valid(w) or not w in squad.workers))
+	check(gone.is_empty(), "no place is kept for someone who's gone: %s" % str(gone))
+	check(site.supplies == 60 and tower.refundable() == 0, "supplies are as saved: %d" % site.supplies)
+	squad.order_station(farm2, [squad.workers[0]] as Array[Worker])
+	await until(func() -> bool: return farm2.built, 15.0)
+	check(farm2.built, "and the second farm can be built")
+
+
+## Going to full screen on a Mac lets the game run on for a moment, right in the middle of
+## starting up. Nobody may begin to work before the saved people are back.
+func case_nothing_happens_while_starting() -> void:
+	SaveGame.on = true
+	SaveGame.write(main)
+	main.queue_free()
+	await process_frame
+	paused = false
+	var next: Node3D = load("res://scenes/main.tscn").instantiate()
+	var was_paused: Array[bool] = []
+	next.get_node("Squad").roster_changed.connect(func() -> void:
+		if next.is_node_ready() or next.squad:
+			was_paused.append(paused))
+	adopt(next)
+	root.add_child(main)
+	current_scene = main
+	check(was_paused.size() >= 6 and not false in was_paused, "time stands still while saved people come back: %s" % str(was_paused))
+	await frames(12)
+	check(paused and hud.menu.visible, "and behind the menu")
+	main.resume()
+	check(not paused, "until you play")
 
 
 func case_light_gives_way_and_comes_back() -> void:

@@ -60,6 +60,7 @@ func settle(point: Vector3, exact := false) -> Worker:
 ## Nobody is left. Only for putting a saved game's people in their place.
 func empty_out() -> void:
 	for w in workers:
+		w.hold()  # Whatever they were doing, someone else can do it now.
 		w.died.disconnect(_on_worker_died)
 		remove_child(w)
 		w.queue_free()
