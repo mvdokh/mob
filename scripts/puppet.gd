@@ -402,7 +402,7 @@ func _process(delta: float) -> void:
 							spread = -0.34
 							nod = 0.07 * maxf(0.0, sin(_time * 3.1))
 						sway = 0.025 * sin(_time * 0.8)
-						glance = clampf(_angle_to(partner), -1.0, 1.0) if partner else 0.0
+						glance = clampf(_angle_to(partner), -1.0, 1.0) if is_instance_valid(partner) else 0.0
 					Act.STRETCH:
 						var t := fposmod(_time * 0.16, 1.0)
 						var up := smoothstep(0.05, 0.22, t) * (1.0 - smoothstep(0.42, 0.56, t))

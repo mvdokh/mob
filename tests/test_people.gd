@@ -317,3 +317,23 @@ func case_a_big_group_finds_places_quickly() -> void:
 				wrong += 1
 	check(wrong == 0, "%d of 200 places aren't somewhere people can stand" % wrong)
 	print("  slowest group of 40: %.1f ms" % (slowest / 1000.0))
+
+
+func case_a_friend_who_is_gone() -> void:
+	var a := worker(1)
+	var b := worker(2)
+	a.global_position = world.on_ground(Vector3(8, 0, 8))
+	b.global_position = world.on_ground(Vector3(9, 0, 8))
+	for w: Worker in [a, b]:
+		w.set_physics_process(false)
+		w.auto = true
+		w.hold()
+		w.auto = true
+	a._partner = b
+	a._idle = Puppet.Act.TALK
+	a._pastime_ends = Engine.get_physics_frames() + 6000
+	check(a._pastime() == Puppet.Act.TALK, "two people chat")
+	squad.workers.erase(b)
+	b.free()
+	a._update_pose()
+	check(a._partner == null and a._pastime_ends < Engine.get_physics_frames() + 1000, "and when one is gone, the other finds something else to do")

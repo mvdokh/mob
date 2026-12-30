@@ -536,7 +536,7 @@ func _pick_act() -> Puppet.Act:
 ## over the land, or chat with whoever is next to them.
 func _pastime() -> Puppet.Act:
 	var now := Engine.get_physics_frames()
-	if now < _pastime_ends and (_idle != Puppet.Act.TALK or _is_company(_partner)):
+	if now < _pastime_ends and (_idle != Puppet.Act.TALK or is_instance_valid(_partner) and _is_company(_partner)):
 		return _idle
 	_pastime_ends = now + randi_range(6, 16) * Engine.physics_ticks_per_second
 	var by_fire := _flat(global_position - site.beacon.global_position).length() < 9.0
