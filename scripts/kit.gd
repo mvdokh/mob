@@ -12,7 +12,14 @@ var _normals: Dictionary[String, PackedVector3Array] = {}
 var _colors: Dictionary[String, PackedColorArray] = {}
 var _corners: Dictionary[String, PackedInt32Array] = {}
 
+## How rough, how metallic and how woven each look is on something worn.
+const WORN := {
+	"steel": Vector3(0.36, 0.75, 0.0), "iron": Vector3(0.40, 0.70, 0.0), "brass": Vector3(0.34, 0.60, 0.0), "glass": Vector3(0.06, 0.40, 0.0),
+	"handle": Vector3(0.62, 0.0, 0.5), "wood": Vector3(0.9, 0.0, 0.6), "leather": Vector3(0.66, 0.0, 0.5), "skin": Vector3(0.72, 0.0, 0.0),
+}
+
 static var _shapes: Dictionary[String, Array] = {}
+static var _worn: Array[ShaderMaterial] = []
 static var _paints: Dictionary[String, StandardMaterial3D] = {}
 
 
@@ -131,7 +138,246 @@ func firewood(at: Vector3, long: float, rows: int, along_z := true) -> void:
 			round_part(0.095, 0.095, 0.545, spot, Color(0.74, 0.58, 0.38), turn, 7)
 
 
+# --- Finer shapes, for things you see up close ---
+
+## A box with its edges cut off.
+func block(size: Vector3, at: Vector3, color: Color, bevel := 0.004, turn := Vector3.ZERO, look := "") -> void:
+	var half := size / 2.0
+	var cut := minf(bevel, minf(half.x, minf(half.y, half.z)) * 0.95)
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	# Each corner has three points: one on each of the faces that meet there.
+	var corner := func(sign_of: Vector3, face: int) -> Vector3:
+		var point := sign_of * (half - Vector3.ONE * cut)
+		point[face] = sign_of[face] * half[face]
+		return point
+	for face in 3:
+		var u := (face + 1) % 3
+		var v := (face + 2) % 3
+		for side: float in [-1.0, 1.0]:
+			var quad: Array[Vector3] = []
+			for step: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var way := Vector3.ZERO
+				way[face] = side
+				way[u] = step.x
+				way[v] = step.y
+				quad.append(corner.call(way, face))
+			var out := Vector3.ZERO
+			out[face] = side
+			_flat_face(points, normals, quad, out)
+			# The edge between this face and the next one round.
+			for other: float in [-1.0, 1.0]:
+				var strip: Array[Vector3] = []
+				for step: Array in [[-1.0, face], [1.0, face], [1.0, u], [-1.0, u]]:
+					var way := Vector3.ZERO
+					way[face] = side
+					way[u] = other
+					way[v] = step[0]
+					strip.append(corner.call(way, step[1]))
+				var lean := out
+				lean[u] = other
+				_flat_face(points, normals, strip, lean)
+	for x: float in [-1.0, 1.0]:
+		for y: float in [-1.0, 1.0]:
+			for z: float in [-1.0, 1.0]:
+				var way := Vector3(x, y, z)
+				_flat_face(points, normals, [corner.call(way, 0), corner.call(way, 1), corner.call(way, 2)] as Array[Vector3], way)
+	_add_faces(points, normals, Transform3D(Basis.from_euler(turn), at), color, look)
+
+
+## Something turned on a lathe. The profile goes up along y: how wide it is, at what height.
+func turned(profile: Array[Vector2], at: Vector3, color: Color, turn := Vector3.ZERO, sides := 14, look := "", stretch := Vector3.ONE) -> void:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var slopes: Array[Vector2] = []
+	for i in profile.size() - 1:
+		var along := profile[i + 1] - profile[i]
+		slopes.append(Vector2(along.y, -along.x).normalized())
+	for i in slopes.size():
+		var low := slopes[i]
+		var high := slopes[i]
+		if i > 0 and slopes[i].dot(slopes[i - 1]) > 0.72:  # A gentle bend is smooth, a sharp one is an edge.
+			low = (slopes[i] + slopes[i - 1]).normalized()
+		if i < slopes.size() - 1 and slopes[i].dot(slopes[i + 1]) > 0.72:
+			high = (slopes[i] + slopes[i + 1]).normalized()
+		for j in sides:
+			var a := TAU * j / sides
+			var b := TAU * (j + 1) / sides
+			var ring := func(angle: float, level: int, slope: Vector2) -> Array:
+				var out := Vector3(cos(angle), 0, sin(angle))
+				return [(out * profile[level].x + Vector3.UP * profile[level].y) * stretch, ((out * slope.x + Vector3.UP * slope.y) / stretch).normalized()]
+			_smooth_quad(points, normals, ring.call(a, i, low), ring.call(b, i, low), ring.call(b, i + 1, high), ring.call(a, i + 1, high))
+	_add_faces(points, normals, Transform3D(Basis.from_euler(turn), at), color, look)
+
+
+func ball(radius: float, at: Vector3, color: Color, stretch := Vector3.ONE, sides := 12, look := "", turn := Vector3.ZERO) -> void:
+	var profile: Array[Vector2] = []
+	@warning_ignore("integer_division")
+	var rows := maxi(4, sides / 2)
+	for i in rows + 1:
+		var angle := PI * i / rows - PI / 2.0
+		profile.append(Vector2(maxf(cos(angle), 0.0), sin(angle)) * radius)
+	turned(profile, at, color, turn, sides, look, stretch)
+
+
+## A bent, round thing along a path: a handle, a rope, a finger. `wide` is its radius, or one
+## for each point. Squash it for straps. `up` says which way the squashed side faces.
+func tube(path: Array[Vector3], wide: Variant, color: Color, sides := 8, look := "", squash := Vector2.ONE, up := Vector3.UP) -> void:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var rings: Array[Array] = []
+	for i in path.size():
+		var way := (path[mini(i + 1, path.size() - 1)] - path[maxi(i - 1, 0)]).normalized()
+		var lift := up if absf(way.dot(up)) < 0.95 else (Vector3.RIGHT if absf(way.x) < 0.9 else Vector3.BACK)
+		var across := way.cross(lift).normalized()
+		lift = across.cross(way)
+		var radius: float = wide if wide is float else wide[i]
+		var ring := []
+		for j in sides:
+			var angle := TAU * (j + 0.5) / sides
+			ring.append([path[i] + (across * cos(angle) * squash.x + lift * sin(angle) * squash.y) * radius,
+				(across * cos(angle) / squash.x + lift * sin(angle) / squash.y).normalized()])
+		rings.append(ring)
+	for i in rings.size() - 1:
+		for j in sides:
+			var k := (j + 1) % sides
+			if sides <= 4:  # Square ones keep their edges.
+				var quad: Array[Vector3] = [rings[i][j][0], rings[i][k][0], rings[i + 1][k][0], rings[i + 1][j][0]]
+				_flat_face(points, normals, quad, rings[i][j][1] + rings[i][k][1])
+			else:
+				_smooth_quad(points, normals, rings[i][j], rings[i][k], rings[i + 1][k], rings[i + 1][j])
+	for end in 2:
+		var last: Array = rings[-end]
+		var cap: Array[Vector3] = []
+		for spot: Array in last:
+			cap.append(spot[0])
+		_flat_face(points, normals, cap, (path[0] - path[1]) if end == 0 else (path[-1] - path[-2]))
+	_add_faces(points, normals, Transform3D.IDENTITY, color, look)
+
+
+## The same path with its corners rounded off.
+static func smooth(path: Array[Vector3], steps := 4) -> Array[Vector3]:
+	var result: Array[Vector3] = []
+	for i in path.size() - 1:
+		var before := path[maxi(i - 1, 0)]
+		var after := path[mini(i + 2, path.size() - 1)]
+		for j in steps:
+			result.append(path[i].cubic_interpolate(path[i + 1], before, after, j / float(steps)))
+	result.append(path[-1])
+	return result
+
+
+## A flat piece cut to an outline, given as z and y, and `thick` along x. With `edges`, each
+## point can be thinner: 0 makes it sharp there.
+func plate(outline: Array[Vector2], thick: float, at: Vector3, color: Color, turn := Vector3.ZERO, look := "", edges: Array[float] = [], bevel := 0.0) -> void:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var flat := PackedVector2Array(outline)
+	var inner := flat.duplicate()
+	if bevel > 0.0:
+		var spin := 1.0 if Geometry2D.is_polygon_clockwise(flat) else -1.0
+		for i in flat.size():
+			var before := (flat[i] - flat[i - 1]).normalized()
+			var after := (flat[(i + 1) % flat.size()] - flat[i]).normalized()
+			var lean := (before.orthogonal() + after.orthogonal()).normalized() * spin
+			inner[i] = flat[i] + lean * bevel / maxf(0.5, absf(lean.dot(before.orthogonal())))
+	var place_of := func(i: int, side: float, inside: bool) -> Vector3:
+		var share := edges[i] if edges else 1.0
+		var spot := inner[i] if inside else flat[i]
+		var deep := thick / 2.0 * share
+		return Vector3(side * (deep if inside or bevel == 0.0 else maxf(0.0, deep - bevel)), spot.y, spot.x)
+	var triangles := Geometry2D.triangulate_polygon(inner)
+	for side: float in [-1.0, 1.0]:
+		@warning_ignore("integer_division")
+		for i in triangles.size() / 3:
+			_flat_face(points, normals, [place_of.call(triangles[i * 3], side, true), place_of.call(triangles[i * 3 + 1], side, true), place_of.call(triangles[i * 3 + 2], side, true)] as Array[Vector3], Vector3(side, 0, 0))
+	var middle := Vector2.ZERO
+	for spot in flat:
+		middle += spot / flat.size()
+	var clockwise := 1.0 if Geometry2D.is_polygon_clockwise(flat) else -1.0
+	for i in flat.size():
+		var j := (i + 1) % flat.size()
+		var way := (flat[j] - flat[i]).orthogonal() * -clockwise
+		var out := Vector3(0, way.y, way.x)
+		_flat_face(points, normals, [place_of.call(i, -1.0, false), place_of.call(j, -1.0, false), place_of.call(j, 1.0, false), place_of.call(i, 1.0, false)] as Array[Vector3], out)
+		if bevel > 0.0:
+			for side: float in [-1.0, 1.0]:
+				_flat_face(points, normals, [place_of.call(i, side, false), place_of.call(j, side, false), place_of.call(j, side, true), place_of.call(i, side, true)] as Array[Vector3], out.normalized() + Vector3(side, 0, 0))
+	_add_faces(points, normals, Transform3D(Basis.from_euler(turn), at), color, look)
+
+
+## A blade with a ridge down the middle, along z. Each step is where, how wide and how thick.
+func blade(steps: Array[Vector3], at: Vector3, color: Color, turn := Vector3.ZERO, look := "") -> void:
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	for i in steps.size() - 1:
+		var a := steps[i]
+		var b := steps[i + 1]
+		for up: float in [-1.0, 1.0]:
+			for side: float in [-1.0, 1.0]:
+				_flat_face(points, normals, [Vector3(side * a.z / 2.0, 0, a.x), Vector3(0, up * a.y / 2.0, a.x), Vector3(0, up * b.y / 2.0, b.x), Vector3(side * b.z / 2.0, 0, b.x)] as Array[Vector3], Vector3(side, up * 0.2, 0))
+	_add_faces(points, normals, Transform3D(Basis.from_euler(turn), at), color, look)
+
+
+## Rings of cord or leather around a handle that runs along z.
+func wrap(from: float, to: float, wide: float, color: Color, count: int, at := Vector3.ZERO, look := "leather") -> void:
+	var step := (to - from) / count
+	for i in count:
+		var z := from + step * (i + 0.5)
+		var half := absf(step) * 0.54
+		turned([Vector2(wide * 0.90, -half), Vector2(wide * 1.08, -half * 0.4), Vector2(wide * 1.08, half * 0.4), Vector2(wide * 0.90, half)] as Array[Vector2],
+			at + Vector3(0, 0, z), color.darkened(0.07 * (i % 2)), Vector3(PI / 2.0, 0, 0), 10, look)
+
+
+## A round head, sunk into a surface that faces `out`.
+func rivet(at: Vector3, out: Vector3, radius: float, color: Color, look := "") -> void:
+	var turn := Basis(Quaternion(Vector3.UP, out.normalized())).get_euler()
+	turned([Vector2(radius, -radius * 0.2), Vector2(radius, radius * 0.15), Vector2(radius * 0.72, radius * 0.5), Vector2(0, radius * 0.66)] as Array[Vector2], at, color, turn, 7, look)
+
+
+## Triangles that all face `out`. The order of the corners doesn't matter.
+static func _flat_face(points: PackedVector3Array, normals: PackedVector3Array, corners: Array[Vector3], out: Vector3) -> void:
+	for i in range(1, corners.size() - 1):
+		var a := corners[0]
+		var b := corners[i]
+		var c := corners[i + 1]
+		var normal := (a - c).cross(a - b)
+		if normal.length_squared() < 1e-16:
+			continue
+		normal = normal.normalized()
+		if normal.dot(out) < 0.0:
+			normal = -normal
+			var swap := b
+			b = c
+			c = swap
+		points.append_array([a, b, c])
+		normals.append_array([normal, normal, normal])
+
+
+## Four corners, each a place and which way it faces.
+static func _smooth_quad(points: PackedVector3Array, normals: PackedVector3Array, a: Array, b: Array, c: Array, d: Array) -> void:
+	for three: Array in [[a, b, c], [a, c, d]]:
+		var normal: Vector3 = (three[0][0] - three[2][0]).cross(three[0][0] - three[1][0])
+		if normal.length_squared() < 1e-16:
+			continue
+		if normal.dot(three[0][1] + three[1][1] + three[2][1]) < 0.0:
+			three = [three[0], three[2], three[1]]
+		for corner: Array in three:
+			points.append(corner[0])
+			normals.append(corner[1])
+
+
+func _add_faces(points: PackedVector3Array, normals: PackedVector3Array, at: Transform3D, color: Color, look: String) -> void:
+	var corners := PackedInt32Array(range(points.size()))
+	_store(points, normals, corners, at, at.basis, color, look)
+
+
 func _put(shape: String, at: Transform3D, angle: Basis, color: Color, look: String) -> void:
+	var parts := _shape(shape)
+	_store(parts[0], parts[1], parts[2].duplicate(), at, angle, color, look)
+
+
+func _store(points: PackedVector3Array, normals: PackedVector3Array, corners: PackedInt32Array, at: Transform3D, angle: Basis, color: Color, look: String) -> void:
 	if look == "":
 		look = _look_of(color)
 	if not _points.has(look):
@@ -139,15 +385,13 @@ func _put(shape: String, at: Transform3D, angle: Basis, color: Color, look: Stri
 		_normals[look] = PackedVector3Array()
 		_colors[look] = PackedColorArray()
 		_corners[look] = PackedInt32Array()
-	var parts := _shape(shape)
 	var first := _points[look].size()
-	_points[look].append_array(place * at * (parts[0] as PackedVector3Array))
-	_normals[look].append_array(Transform3D(place.basis * angle, Vector3.ZERO) * (parts[1] as PackedVector3Array))
+	_points[look].append_array(place * at * points)
+	_normals[look].append_array(Transform3D(place.basis.orthonormalized() * angle, Vector3.ZERO) * normals)
 	var colors := PackedColorArray()
-	colors.resize(parts[0].size())
+	colors.resize(points.size())
 	colors.fill(color)
 	_colors[look].append_array(colors)
-	var corners: PackedInt32Array = parts[2].duplicate()
 	for i in corners.size():
 		corners[i] += first
 	_corners[look].append_array(corners)
@@ -192,6 +436,54 @@ func join() -> ArrayMesh:
 	return mesh
 
 
+## Everything as a single surface, for what people wear and carry. It's drawn in one go, and a
+## crowd that wears the same is too. The "tunic" look takes its color from whoever wears it.
+func join_worn() -> ArrayMesh:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	var points := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var marks := PackedVector2Array()
+	var feel := PackedVector2Array()
+	var corners := PackedInt32Array()
+	for look in _points:
+		var first := points.size()
+		var count := _points[look].size()
+		var how: Vector3 = WORN.get(look, Vector3(1.0, 0.0, 1.0))
+		points.append_array(_points[look])
+		normals.append_array(_normals[look])
+		for color in _colors[look]:
+			colors.append(Color(color, how.z))
+		var mark := PackedVector2Array()
+		mark.resize(count)
+		mark.fill(Vector2(float(look == "tunic"), float(look == "glow")))
+		marks.append_array(mark)
+		mark.fill(Vector2(how.x, how.y))
+		feel.append_array(mark)
+		for corner in _corners[look]:
+			corners.append(first + corner)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = marks
+	arrays[Mesh.ARRAY_TEX_UV2] = feel
+	arrays[Mesh.ARRAY_INDEX] = corners
+	var rough := ImporterMesh.new()  # It can also make simpler versions, for farther away.
+	rough.add_surface(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	rough.generate_lods(60.0, 25.0, [])
+	var mesh := rough.get_mesh()
+	if _worn.is_empty():
+		for shader: Shader in [preload("res://shaders/worn.gdshader"), preload("res://shaders/worn_tunic.gdshader")]:
+			var paint := ShaderMaterial.new()
+			paint.shader = shader
+			paint.set_shader_parameter("weave", Textures.bumps())
+			_worn.append(paint)
+	mesh.surface_set_material(0, _worn[int(_points.has("tunic"))])
+	mesh.surface_set_name(0, "tunic" if _points.has("tunic") else "worn")
+	return mesh
+
+
 ## Puts a joined mesh somewhere. Past `reach` meters it isn't drawn, for small things indoors.
 static func show(parent: Node3D, mesh: Mesh, reach := 0.0) -> MeshInstance3D:
 	var shown := MeshInstance3D.new()
@@ -228,5 +520,27 @@ static func _paint(look: String) -> StandardMaterial3D:
 				Shapes._cover(paint, "grain", 0.9)
 			"stone":
 				Shapes._cover(paint, "masonry", 0.42)
+			"handle":  # Polished wood, seen up close.
+				Shapes._cover(paint, "wood", 3.2)
+				paint.roughness = 0.62
+			"iron":  # Dark and oiled, like the barrel of a gun.
+				paint.metallic = 0.7
+				paint.roughness = 0.40
+			"brass":
+				paint.metallic = 0.6
+				paint.roughness = 0.34
+			"glass":
+				paint.metallic = 0.4
+				paint.roughness = 0.06
+			"leather":
+				Shapes.add_weave(paint)
+				paint.uv1_scale = Vector3.ONE * 7.0
+				paint.roughness = 0.66
+			"cloth":
+				Shapes.add_weave(paint)
+			"skin":
+				paint.roughness = 0.72
+			"glow":
+				paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		_paints[look] = paint
 	return _paints[look]

@@ -282,7 +282,7 @@ func _choose_foe() -> void:
 		Order.GATHER:
 			foe = closest_in(&"raiders", global_position, REACH)
 		Order.ATTACK:
-			if not _can_attack(_prey):
+			if not is_instance_valid(_prey) or not _can_attack(_prey):  # It may have run off.
 				_prey = closest_in(&"raiders", global_position, HUNT_RADIUS)
 			if not _prey:
 				_prey = site.nearest_red_fire(global_position, HUNT_RADIUS)

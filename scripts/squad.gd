@@ -326,6 +326,7 @@ func spots_around(center: Vector3, count: int, min_radius := 0.0) -> Array[Vecto
 	var radius := min_radius
 	if min_radius == 0.0:
 		radius = SPACING / (2.0 * sin(PI / count)) if count <= 6 else SPACING
+	var middle := world.walkable_point(center)
 	while spots.size() < count:
 		var fits := maxi(1, floori(TAU * radius / SPACING + 0.05))
 		var here := mini(fits, count - spots.size())
@@ -333,7 +334,10 @@ func spots_around(center: Vector3, count: int, min_radius := 0.0) -> Array[Vecto
 			here = count
 		for i in here:
 			var angle := TAU * i / here
-			spots.append(world.walkable_point(center + Vector3(sin(angle), 0, cos(angle)) * radius))
+			var at := center + Vector3(sin(angle), 0, cos(angle)) * radius
+			# Whatever is in the middle hides the far side, but the last place is right next to it.
+			var from := spots[-1] if spots and not world.is_open(middle, at) else middle
+			spots.append(world.walkable_near(from, at))
 		radius += SPACING
 	return spots
 

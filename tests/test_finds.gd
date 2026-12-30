@@ -256,13 +256,16 @@ func case_good_tools_help() -> void:
 	check(worker(1).health == worker(1).max_health and player.health == Player.MAX_HEALTH, "a medkit heals everyone")
 
 
-func case_village_grows_by_itself() -> void:
+func case_only_you_add_people() -> void:
 	foreman.enabled = true
 	site.supplies = 400
+	var before := squad.workers.size()
 	await frames(60 * 50)
-	check(squad.workers.size() >= 12, "without pressing E there are %d people" % squad.workers.size())
+	check(squad.workers.size() == before and site.supplies >= 300, "nobody adds people for you, however many supplies there are: %d of %d places taken, %d supplies" % [squad.workers.size(), site.room(), site.supplies])
+	check(site.lit_outposts().is_empty(), "and nobody lights fires while there's still room")
 	for i in 20:
 		commander.add_person(true)
+	check(squad.workers.size() == site.room(), "E does")
 	for house in site.buildings:
 		house.loot.clear()
 	guide.update()

@@ -91,7 +91,8 @@ static func collect(main: Node3D) -> Dictionary:
 		buildings = site.buildings.map(func(b) -> Dictionary: return {loot = b.loot.duplicate(), known = b.known}),
 		people = squad.workers.map(func(w) -> Dictionary: return _person(w, stations, fires)),
 		raiders = main.get_tree().get_nodes_in_group(&"raiders").map(func(r) -> Dictionary:
-			return {at = r.global_position, duty = r.duty, claim = fires.find(r.claim), post = r.post, health = r.health, full = r.max_health, stray = r.stray}),
+			return {at = r.global_position, duty = r.duty, claim = fires.find(r.claim), post = r.post, health = r.health, full = r.max_health, stray = r.stray,
+				kind = r.kind, homeward = r.beacon == site.beacon, den = r.den, haul = r.haul, stolen = r.stolen}),
 		raids = {phase = main.raids.phase, number = main.raids.number, clock = main.raids.clock, camps = main.raids.camps.duplicate()},
 		rival = main.rival.remember(fires),
 		seen = main.get_node("Scout").seen,
@@ -102,7 +103,7 @@ static func _person(w: Worker, stations: Array, fires: Array) -> Dictionary:
 	return {
 		at = w.station.entry_point() if w.perched else w.global_position, armed = w.armed, rifle = w.has_rifle, health = w.health, color = w._color,
 		auto = w.auto, order = w.order, target = w.target, station = stations.find(w.station) if w.station and w.station.built else -1,
-		prey = fires.find(w._prey) if w._prey is Outpost else -1,
+		prey = fires.find(w._prey) if is_instance_valid(w._prey) and w._prey is Outpost else -1,
 	}
 
 
@@ -159,11 +160,19 @@ static func restore(main: Node3D, data: Dictionary) -> void:
 	main.rival.recall(data.rival, fires)
 	main.raids.recall(data.raids)
 	for r: Dictionary in data.raiders:
-		var raider: Raider = main.raids.spawn(r.at, true)
+		var raider: Raider = main.raids.spawn(r.at, true, r.get("kind", Raider.Kind.BRAWLER))
 		raider.duty = r.duty
 		raider.claim = fires[r.claim] if r.claim >= 0 else null
 		raider.post = r.post
 		raider.stray = r.stray
+		raider.den = r.get("den", Vector3.INF)
+		raider.haul = r.get("haul", Raider.HAUL)
+		raider.stolen = r.get("stolen", 0)
+		raider._body.loot = raider.stolen > 0
+		if r.get("homeward", false):
+			raider.beacon = site.beacon
+		if raider.duty == Raider.Duty.RETAKE:
+			raider.beacon = raider.claim
 		raider.max_health = r.full
 		raider.health = r.health
 	var people: Array[Worker] = []

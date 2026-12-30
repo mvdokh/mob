@@ -51,6 +51,8 @@ func _ready() -> void:
 	rival.camp_taken.connect(_on_camp_taken)
 	rival.beaten.connect(finish.bind(true))
 	hud.map.scout = $Scout
+	if Puppet.animate:
+		BodyPlans.prepare()
 	site.beacon.went_out.connect(finish.bind(false))
 	for o in site.fires:
 		o.went_out.connect(_on_fire_out.bind(o))

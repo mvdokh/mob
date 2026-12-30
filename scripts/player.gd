@@ -70,14 +70,41 @@ const HOLDS := {
 	Items.Kind.SPEAR: [Vector3(0.34, -0.33, -0.42), Vector3(0.06, 0.07, 0.0)],
 	Items.Kind.AXE: [Vector3(0.36, -0.44, -0.55), Vector3(0.95, 0.22, 0.12)],
 	Items.Kind.PICKAXE: [Vector3(0.36, -0.46, -0.58), Vector3(0.90, 0.22, 0.12)],
-	Items.Kind.HAMMER: [Vector3(0.34, -0.36, -0.55), Vector3(0.85, 0.20, 0.10)],
+	Items.Kind.HAMMER: [Vector3(0.33, -0.33, -0.55), Vector3(0.85, 0.20, 0.10)],
 	Items.Kind.BOW: [Vector3(0.20, -0.20, -0.62), Vector3(0.0, 0.05, -0.38)],
 	Items.Kind.PISTOL: [Vector3(0.22, -0.21, -0.50), Vector3(0.0, 0.03, 0.0)],
 	Items.Kind.RIFLE: [Vector3(0.19, -0.22, -0.34), Vector3(0.0, 0.03, 0.0)],
 	Items.Kind.SHOTGUN: [Vector3(0.19, -0.22, -0.34), Vector3(0.0, 0.03, 0.0)],
-	Items.Kind.SWORD: [Vector3(0.36, -0.36, -0.50), Vector3(0.75, 0.28, 0.10)],
+	Items.Kind.SWORD: [Vector3(0.33, -0.28, -0.58), Vector3(0.75, 0.28, 0.10)],
 	Items.Kind.BOMBS: [Vector3(0.32, -0.33, -0.74), Vector3(0.10, 0.0, 0.0)],
 	Items.Kind.LAUNCHER: [Vector3(0.30, -0.25, -0.62), Vector3(0.02, 0.05, 0.0)],
+}
+## Where your hands go on each: the place, how the hand is turned, which way the arm runs back
+## toward you, and whether it's the left one.
+const GRIPS := {
+	Items.Kind.SPEAR: [[Vector3(0, 0, -0.25), Vector3.ZERO, Vector3(0.16, -0.22, 0.45), false]],
+	Items.Kind.AXE: [[Vector3(0, 0, -0.17), Vector3.ZERO, Vector3(0.24, -0.26, 0.45), false]],
+	Items.Kind.PICKAXE: [[Vector3(0, 0, -0.18), Vector3.ZERO, Vector3(0.24, -0.26, 0.45), false]],
+	Items.Kind.HAMMER: [[Vector3(0, 0, -0.06), Vector3.ZERO, Vector3(0.24, -0.26, 0.45), false]],
+	Items.Kind.SWORD: [[Vector3(0, 0, 0.0), Vector3.ZERO, Vector3(0.24, -0.26, 0.45), false]],
+	Items.Kind.BOW: [
+		[Vector3(0, 0, -0.006), Vector3(PI / 2.0, PI, 0), Vector3(-0.10, -0.30, 0.42), true],
+		[Vector3(0.004, 0.004, 0.186), Vector3(0.15, 0, -0.5), Vector3(0.18, -0.24, 0.42), false],
+	],
+	Items.Kind.PISTOL: [[Vector3(0, -0.042, 0.030), Vector3(1.15, 0, 0), Vector3(0.10, -0.20, 0.45), false]],
+	Items.Kind.RIFLE: [
+		[Vector3(0, 0.0, 0.130), Vector3(0.35, 0, 0), Vector3(0.12, -0.26, 0.42), false],
+		[Vector3(0, 0.004, -0.30), Vector3(0, 0, 0.9), Vector3(-0.26, -0.30, 0.42), true],
+	],
+	Items.Kind.SHOTGUN: [
+		[Vector3(0, 0.0, 0.130), Vector3(0.35, 0, 0), Vector3(0.12, -0.26, 0.42), false],
+		[Vector3(0, 0.004, -0.24), Vector3(0, 0, 0.9), Vector3(-0.26, -0.30, 0.42), true],
+	],
+	Items.Kind.BOMBS: [[Vector3(0, -0.020, -0.030), Vector3(0.2, 0, -1.2), Vector3(0.10, -0.24, 0.42), false]],
+	Items.Kind.LAUNCHER: [
+		[Vector3(0, -0.048, 0.020), Vector3(1.30, 0, 0), Vector3(0.10, -0.24, 0.42), false],
+		[Vector3(0, -0.044, -0.32), Vector3(1.45, 0, 0), Vector3(-0.26, -0.28, 0.42), true],
+	],
 }
 const CHOPPERS: Array[int] = [Items.Kind.AXE, Items.Kind.PICKAXE, Items.Kind.HAMMER]
 const TORCH_AT := Vector3(-0.50, -0.43, -0.85)
@@ -602,25 +629,23 @@ func _show_tool() -> void:
 	if _model:
 		_model.queue_free()
 	_model = Items.model(_hand, tool)
-	var skin := Color(0.80, 0.61, 0.49)
-	var is_long := tool in [Items.Kind.RIFLE, Items.Kind.SHOTGUN, Items.Kind.LAUNCHER]
-	_add_arm(_model, Vector3(0, -0.03, 0.02), Vector3(0.10, -0.20, 0.45), skin)
-	if is_long or tool == Items.Kind.BOW:
-		_add_arm(_model, Vector3(0, -0.02, -0.30) if is_long else Vector3(0.0, 0.0, 0.14), Vector3(-0.30, -0.28, 0.42), skin)
-	Shapes.merge(_model)
+	for grip: Array in GRIPS[tool]:
+		_add_arm(_model, grip[0], grip[1], grip[2], grip[3])
 	for part: MeshInstance3D in _model.find_children("*", "MeshInstance3D", true, false):
 		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## A fist around the handle, and a sleeve running back toward you.
-func _add_arm(holder: Node3D, at: Vector3, back: Vector3, skin: Color) -> void:
-	var fist := Shapes.box(holder, Vector3(0.075, 0.085, 0.10), at, skin)
-	fist.basis = Basis.looking_at(-back.normalized())
-	for i in 4:
-		var knuckle := Shapes.cylinder(holder, 0.013, 0.013, 0.085, at + Vector3(0, 0.030 - i * 0.022, -0.05), skin.darkened(0.08))
-		knuckle.rotation.z = PI / 2.0
-	var sleeve := Shapes.cylinder(holder, 0.052, 0.068, 0.55, at + back.normalized() * 0.33, Color(0.33, 0.36, 0.30))
-	sleeve.basis = Basis(Quaternion(Vector3.DOWN, back.normalized()))
+## A hand around the handle, turned to fit it, and an arm running back toward you.
+func _add_arm(holder: Node3D, at: Vector3, turn: Vector3, back: Vector3, left: bool) -> void:
+	var fist := Kit.show(holder, ItemPlans.fist(left))
+	fist.transform = Transform3D(Basis.from_euler(turn), at)
+	# Around an upright handle, your wrist is behind it. Along a level one, it's at the near end.
+	var wrist := Vector3(0.033, 0.010, 0.026) if absf(turn.x) > 0.8 else Vector3(0.030, -0.026, 0.050)
+	if left:
+		wrist.x = -wrist.x
+	var arm := Kit.show(holder, ItemPlans.sleeve())
+	var way := Basis.from_euler(HOLDS[tool][1]).inverse() * back.normalized()
+	arm.transform = Transform3D(Basis.looking_at(-way), fist.transform * wrist)
 
 
 ## Swinging, recoil, reloading, and the small movements of walking and looking around.

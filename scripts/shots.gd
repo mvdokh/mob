@@ -33,10 +33,10 @@ static func tracer(parent: Node3D, from: Vector3, to: Vector3, dust: bool) -> vo
 		puff(parent, to, 0.30, Color(0.60, 0.54, 0.45, 0.6))
 
 
-static func arrow(parent: Node3D, from: Vector3, to: Vector3) -> void:
+static func arrow(parent: Node3D, from: Vector3, to: Vector3, speed := 55.0) -> void:
 	if from.distance_to(to) < 0.5:
 		return
-	_send(Shapes.box(parent, Vector3(0.03, 0.03, 0.8), Vector3.ZERO, Color(0.35, 0.27, 0.18)), from, to, 55.0)
+	_send(Shapes.box(parent, Vector3(0.03, 0.03, 0.8), Vector3.ZERO, Color(0.35, 0.27, 0.18)), from, to, speed)
 
 
 static func _send(thing: MeshInstance3D, from: Vector3, to: Vector3, speed: float) -> void:

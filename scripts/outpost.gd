@@ -5,6 +5,7 @@ extends Beacon
 ## out a red one and it's yours. Raiders beat out yours, but only settlers light it red.
 
 signal captured
+signal lit                         ## By you, not by taking it.
 
 const FIRE_HEALTH := 40
 const LIGHT_COST := 25
@@ -157,6 +158,7 @@ func _finished() -> void:
 	known = true
 	for w in crew.duplicate():
 		w.dismiss()
+	lit.emit()
 
 
 func _is_standing() -> bool:

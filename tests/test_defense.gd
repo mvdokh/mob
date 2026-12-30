@@ -235,7 +235,7 @@ func case_raids_keep_growing() -> void:
 	for i in 9:
 		await until(func() -> bool: return raids.phase == Raids.Phase.GATHERING, Raids.FIRST_CALM + 5)
 		var smokes := raids.get_children().filter(func(n: Node) -> bool: return n is Smoke)
-		check(smokes.size() == (2 if i >= 2 else 1), "raid %d shows smoke on %d sides" % [i + 1, smokes.size()])
+		check(smokes.size() == (3 if i >= 6 else 2 if i >= 2 else 1), "raid %d shows smoke on %d sides" % [i + 1, smokes.size()])
 		var camps := raids.camps
 		await until(func() -> bool: return raids.phase == Raids.Phase.FIGHT, 30)
 		await physics_frame
@@ -243,7 +243,8 @@ func case_raids_keep_growing() -> void:
 		check(raiders.size() > last, "raid %d brings %d raiders" % [i + 1, raiders.size()])
 		last = raiders.size()
 		check(raiders.all(func(r: Raider) -> bool: return camps.any(func(c: Vector3) -> bool: return r.global_position.distance_to(c) < 7)), "from where the smoke was")
-		check(raiders[0].max_health == 8 + i + Raids.LATE_TOUGHNESS * maxi(0, i + 1 - Raids.LATE_FROM), "with %d health each" % raiders[0].max_health)
+		var brawlers := raiders.filter(func(r: Raider) -> bool: return r.kind == Raider.Kind.BRAWLER)
+		check(brawlers[0].max_health == 8 + i + Raids.LATE_TOUGHNESS * maxi(0, i + 1 - Raids.LATE_FROM), "%d of them brawlers, with %d health each" % [brawlers.size(), brawlers[0].max_health])
 		for r: Raider in raiders:
 			r.take_damage(1000)
 		await frames(5)

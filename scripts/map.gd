@@ -254,7 +254,7 @@ func _draw_marks() -> void:
 	if raids.phase == Raids.Phase.GATHERING:
 		for at in raids.camps:
 			Icons.cross(_marks, place(at), Guide.HOT)
-	for raider: Raider in raids.party():
+	for raider: Raider in raids.attackers():
 		dot(_marks, place(raider.global_position), Guide.HOT, 7.0 + _zoom)
 	if _zoom < CLOSE_UP:
 		_draw_people()

@@ -110,7 +110,7 @@ func next_attack() -> Outpost:
 func _is_home_safe() -> bool:
 	if raids.phase == Raids.Phase.GATHERING:
 		return false
-	return not raids.party().any(func(r) -> bool: return r.global_position.distance_to(site.beacon.global_position) < SAFE)
+	return not raids.attackers().any(func(r) -> bool: return r.global_position.distance_to(site.beacon.global_position) < SAFE)
 
 
 func is_strong_enough(target: Outpost) -> bool:
@@ -133,7 +133,7 @@ func _nearest_raider() -> Raider:
 func _raider_at_the_gates() -> Raider:
 	var best: Raider = null
 	var closest := 40.0
-	for r: Raider in raids.party():
+	for r: Raider in raids.attackers():
 		if r.beacon and r.global_position.distance_to(r.beacon.global_position) < closest:
 			closest = r.global_position.distance_to(r.beacon.global_position)
 			best = r

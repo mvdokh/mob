@@ -8,7 +8,8 @@ enum Difficulty { EASY, NORMAL, HARD }
 const PATH := "user://settings.cfg"
 const DETAILS: Array[String] = ["Auto", "Low", "Medium", "High"]
 const DIFFICULTIES: Array[String] = ["Easy", "Normal", "Hard"]
-const STRENGTH: Array[float] = [0.65, 1.0, 1.25]  ## How many raiders and camp guards come, by difficulty.
+const STRENGTH: Array[float] = [0.55, 1.0, 1.25]  ## How many raiders and camp guards come, by difficulty.
+const KINDS_LATER: Array[int] = [2, 0, 0]          ## Raids before each new kind of raider shows up, on top of the usual.
 
 static var sound := 0.8
 static var mouse := 1.0            ## Multiplies how fast the view turns.

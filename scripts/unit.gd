@@ -118,13 +118,18 @@ func closest_in(group: StringName, center: Vector3, radius: float) -> Unit:
 	var best: Unit = null
 	var best_distance := INF
 	for other: Unit in get_tree().get_nodes_in_group(group):
-		if _flat(other.global_position - center).length() > radius:
+		if _flat(other.global_position - center).length() > radius or not _can_choose(other):
 			continue
 		var distance := global_position.distance_squared_to(other.global_position)
 		if distance < best_distance:
 			best = other
 			best_distance = distance
 	return best
+
+
+## Whether someone in range is worth going after.
+func _can_choose(_other: Unit) -> bool:
+	return true
 
 
 func _physics_process(delta: float) -> void:

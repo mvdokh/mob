@@ -4,7 +4,8 @@ extends Node
 ## danger, mend your fire, build, farm and fetch wood. Half of your people take up spears,
 ## stand where the next attack is headed, come to your side when you fight, and pull back
 ## to the fire when badly hurt. They search old houses for whatever everyone can use.
-## When supplies pile up, the village calls new people and lights nearby fires by itself.
+## When the village is full and supplies pile up, they light the next fire by themselves.
+## Only you add people.
 
 const INTERVAL := 0.5
 const FIGHTER_SHARE := 0.5
@@ -19,11 +20,12 @@ const PATROL_DISTANCE := 10.0
 const SEARCH_RANGE := 130.0        ## How far from your fires people go to search a house.
 const QUIET := 40.0                ## They stay this far from raiders and red fires when they do.
 const SEARCHERS := 2
-const SPARE := 15                  ## Supplies beyond a price before the village spends them itself.
-const GROW_TIME := 6.0             ## Between new people it calls. You can always be faster.
-const LIGHT_PEOPLE := 14           ## The village lights fires by itself from this size on,
-const LIGHT_RANGE := 150.0         ## up to this far from one you have.
-const BACKUP_RANGE := 40.0         ## Free fighters this close come to help you.
+const SPARE := 15                  ## Supplies beyond the price before they light a fire themselves.
+const LIGHT_TIME := 6.0            ## Between those fires.
+const LIGHT_PEOPLE := 14           ## They do it from this many people on,
+const LIGHT_RANGE := 150.0         ## up to this far from a fire you have.
+const BACKUP_RANGE := 40.0         ## Free fighters this close come to help you, or go after a thief.
+const CHASERS := 2
 const BACKUP_REACH := 26.0         ## They go for raiders this close to you.
 
 @export var squad: Squad
@@ -34,7 +36,7 @@ const BACKUP_REACH := 26.0         ## They go for raiders this close to you.
 @export var you: Player
 
 var enabled := true
-var _grow := GROW_TIME
+var _light_wait := LIGHT_TIME
 var _clock := 0.0
 var _now := 0.0
 
@@ -50,11 +52,12 @@ func _physics_process(delta: float) -> void:
 	var raiders := get_tree().get_nodes_in_group(&"raiders")
 	_hand_out_rifles()
 	_defend(raiders)
+	_chase_thieves(raiders)
 	_back_you_up(raiders)
 	if not _last_stand(raiders):
 		_flee(raiders)
 		_share_out_work(raiders)
-		_grow_village()
+		_light_fires()
 
 
 # --- Staying alive ---
@@ -102,12 +105,14 @@ func _run_home(w: Worker, raiders: Array[Node]) -> void:
 	var home := site.beacon.global_position
 	var away := home - threat.global_position
 	away.y = 0
+	var from := home
 	var goal := home + away.normalized() * 6.0
 	if away.length() < 14.0:
-		var from := w.global_position - threat.global_position
-		from.y = 0
-		goal = w.global_position + from.normalized() * 14.0
-	w.go_to(world.walkable_point(goal), null, Worker.Gait.FLEE)
+		var apart := w.global_position - threat.global_position
+		apart.y = 0
+		from = w.global_position
+		goal = from + apart.normalized() * 14.0
+	w.go_to(world.walkable_near(from, goal), null, Worker.Gait.FLEE)
 
 
 func _nearest(raiders: Array[Node], to: Vector3, within: float) -> Raider:
@@ -180,17 +185,31 @@ func _threatened_spots(raiders: Array[Node]) -> Array[Vector3]:
 	if raids.phase == Raids.Phase.GATHERING:
 		for camp in raids.camps:
 			_add_post(spots, site.nearest_fire(camp), camp)
-	elif raids.phase == Raids.Phase.FIGHT:
-		var closest: Dictionary[Beacon, Raider] = {}
-		for r: Raider in raiders:
-			if r.duty != Raider.Duty.RAID or not r.beacon:
-				continue
-			var fire := r.beacon
-			if not closest.has(fire) or _gap(r, fire) < _gap(closest[fire], fire):
-				closest[fire] = r
-		for fire in closest:
-			_add_post(spots, fire, closest[fire].global_position)
+	var closest: Dictionary[Beacon, Raider] = {}
+	for r: Raider in raiders:
+		if not r.is_attacking() or not r.beacon or r.stray:
+			continue
+		var fire := r.beacon
+		if not closest.has(fire) or _gap(r, fire) < _gap(closest[fire], fire):
+			closest[fire] = r
+	for fire in closest:
+		_add_post(spots, fire, closest[fire].global_position)
 	return spots
+
+
+## A couple of fighters go after anyone who runs off with your supplies.
+func _chase_thieves(raiders: Array[Node]) -> void:
+	for thief: Raider in raiders:
+		if thief.stolen == 0:
+			continue
+		var chasers := squad.workers.filter(func(w) -> bool: return w.foe == thief).size()
+		for w in squad.fighters():
+			if chasers >= CHASERS:
+				break
+			if w.auto and not w.perched and not w.foe and w.gait != Worker.Gait.FLEE and w.health > BADLY_HURT \
+					and w.global_position.distance_to(thief.global_position) < BACKUP_RANGE:
+				w.attack(thief)
+				chasers += 1
 
 
 func _add_post(spots: Array[Vector3], fire: Beacon, from: Vector3) -> void:
@@ -217,7 +236,8 @@ func _stroll(w: Worker, distance: float) -> void:
 		return  # Already on the way back.
 	w.next_stroll = _now + randf_range(9.0, 22.0)
 	var angle := randf() * TAU
-	var spot := world.walkable_point(site.beacon.global_position + Vector3(sin(angle), 0, cos(angle)) * distance * randf_range(0.85, 1.15))
+	var home := site.beacon.global_position
+	var spot := world.walkable_near(home, home + Vector3(sin(angle), 0, cos(angle)) * distance * randf_range(0.85, 1.15))
 	w.go_to(spot, null, Worker.Gait.STROLL if out < distance + 8.0 else Worker.Gait.RUN)
 
 
@@ -284,23 +304,17 @@ func _send_searchers(raiders: Array[Node]) -> void:
 		best.known = true
 
 
-## Spends what you leave lying around: first on people, then on fires.
-func _grow_village() -> void:
-	_grow -= INTERVAL
-	if _grow > 0.0:
-		return
+## Makes room for more people once every place is taken. Until then the supplies are yours to
+## add people with, which nobody does for you.
+func _light_fires() -> void:
+	_light_wait -= INTERVAL
 	var people := squad.workers.size()
-	if people < site.room():
-		if site.supplies >= site.person_price() + SPARE:
-			squad.call_person()
-			_grow = GROW_TIME
-		return
-	if people < LIGHT_PEOPLE or raids.phase != Raids.Phase.CALM:
+	if _light_wait > 0.0 or people < site.room() or people < LIGHT_PEOPLE or raids.phase != Raids.Phase.CALM:
 		return
 	var fire := guide.next_cold_fire()
 	if fire and site.from_yours(fire.global_position) < LIGHT_RANGE and site.supplies >= fire.price() + SPARE:
 		_assign(fire, true)
-		_grow = GROW_TIME
+		_light_wait = LIGHT_TIME
 
 
 ## Supplies left alone, so that you can always afford your own next step.

@@ -22,6 +22,7 @@ Only the Mac version has been tested, on an Apple M4. If the Windows or Linux on
 3. Search houses, upstairs too, for tools, guns and supplies. There's a jetpack in one close to home.
 4. Press `M` for the map. It shows how many fighters each red camp takes, and clicking one of your fires takes you there.
 5. When you have enough fighters, right-click a camp's fire and go with them.
+6. Keep some fighters near home. Raids bring archers, brutes and thieves, and red comes back for fires you take.
 
 A game takes roughly 15 to 30 minutes and saves itself as you go. There's a short tutorial, and three difficulty levels.
 

@@ -125,7 +125,7 @@ func _army_beats(number: int) -> void:
 	await frames(10)
 	for w in people:
 		w.global_position = world.walkable_point(w.global_position)
-	var army := _army(Stronghold.GUARDS[number] + Outpost.MARGIN, on_the_way(camp.global_position, 38.0))
+	var army := _army(camp.fighters_needed(), on_the_way(camp.global_position, 38.0))
 	check(guide.is_strong_enough(camp), "the guide says %d fighters are enough" % army.size())
 	for w in army:
 		w.attack(camp)
@@ -203,7 +203,7 @@ func case_guards_only_show_up_when_someone_is_near() -> void:
 	player.global_position = Vector3(0, 0.1, 7)
 	await frames(60)
 	check(rival.guards_of(far).is_empty() and far.guard_count() == Stronghold.GUARDS[3] - 1, "leave, and they remember who's gone: %d" % far.guard_count())
-	check(far.fighters_needed() == Stronghold.GUARDS[3] - 1 + Outpost.MARGIN, "so you still know what to bring")
+	check(far.fighters_needed() == mini(Stronghold.GUARDS[3] - 1 + Outpost.MARGIN + 4, Outpost.ENOUGH), "so you still know what to bring")
 
 
 func case_raids_come_from_the_red_side() -> void:
@@ -234,12 +234,12 @@ func case_beaten_settlers_try_again() -> void:
 	check(not goal.red and rival._settlers().is_empty(), "stopping the settlers stops the fire")
 	rival._claim_clock = 0.1
 	await frames(20)
-	check(rival._settlers().size() == 2, "but it tries again")
+	check(rival._settlers().size() == Rival.SETTLERS, "but it tries again")
 	# This time, get there first.
 	goal.built = true
 	goal._finished()
 	await frames(10)
-	check(rival._settlers().is_empty() and raids.party().size() == 2, "if you light it first, they attack it")
+	check(rival._settlers().is_empty() and raids.party().size() == Rival.SETTLERS, "if you light it first, they attack it")
 
 
 func case_alarmed_guards_see_into_the_marsh() -> void:

@@ -4,7 +4,7 @@ extends Node3D
 ## The unit says how fast it's moving and what it's doing, and this moves the limbs to match.
 
 enum Act { NONE, HOE, HAMMER, CHOP, TEND, SIT, READY, SCARED, AIM, SEARCH, MINE, SHOOT, KNEEL, TALK, STRETCH, DANCE, WATCH, WARM }
-enum Tool { NONE, HOE, AXE, HAMMER, SPEAR, BOW, CLUB, PICKAXE, RIFLE }
+enum Tool { NONE, HOE, AXE, HAMMER, SPEAR, BOW, CLUB, PICKAXE, RIFLE, SWORD, MAUL }
 
 const THIGH := 0.43
 const SHIN := 0.43
@@ -20,13 +20,15 @@ const FALL_TIME := 0.75
 const BEARERS := 3                ## One in three carries a torch at night,
 const RED_BEARERS := 2            ## and every other raider.
 const SKINS: Array[Color] = [
-	Color(0.87, 0.68, 0.56), Color(0.74, 0.54, 0.41), Color(0.55, 0.38, 0.28), Color(0.36, 0.25, 0.19),
+	Color(0.80, 0.58, 0.45), Color(0.67, 0.46, 0.33), Color(0.48, 0.32, 0.23), Color(0.32, 0.21, 0.15),
 ]
 const HAIRS: Array[Color] = [Color(0.10, 0.08, 0.07), Color(0.27, 0.17, 0.10), Color(0.55, 0.40, 0.21), Color(0.45, 0.43, 0.41)]
 const WOOD := Color(0.42, 0.31, 0.20)
 const METAL := Color(0.62, 0.65, 0.70)
 
-const DETAIL := 42.0               ## Eyes, belts and the like are only drawn this close.
+const DETAIL := 42.0               ## Small parts are only drawn this close,
+const CLOSE := 20.0                ## and this close, the detailed body takes over.
+const CLOSE_CHECK := 0.25
 const EVERY_FRAME := 32.0         ## Farther away than this, limbs move every other frame,
 const HALF := 64.0                ## and farther than this, every third.
 const FLINCH_TIME := 0.34
@@ -38,6 +40,7 @@ static var _meshes := {}
 static var _paints := {}
 
 @export var raider := false
+var kind := BodyPlans.VILLAGER     ## Which sort of raider. Set it before adding the body.
 
 var speed := 0.0
 var act := Act.NONE
@@ -57,15 +60,41 @@ var shield := false:
 	set(value):
 		if value and not shield:
 			_shield = _joint(_upper, Vector3(-0.02, 0.27, 0.19))
-			_part(_shield, _cone(0.27, 0.27, 0.035), Vector3.ZERO, _paint(Color(0.26, 0.44, 0.66))).rotation.x = PI / 2.0 + 0.12
-			_part(_shield, _cone(0.285, 0.285, 0.02), Vector3(0, 0, -0.012), _paint(METAL), false).rotation.x = PI / 2.0 + 0.12
-			_part(_shield, _cone(0.05, 0.075, 0.05), Vector3(0, 0, 0.035), _paint(METAL), false).rotation.x = PI / 2.0 + 0.12
+			_shield.rotation.x = 0.12
+			_far(_part(_shield, _cone(0.27, 0.27, 0.035), Vector3.ZERO, _paint(BodyPlans.BLOOD if raider else BodyPlans.BLUE))).rotation.x = PI / 2.0
+			_wear(_shield, ItemPlans.red_shield() if raider else ItemPlans.shield())
 		elif shield and not value:
-			_shield.queue_free()
+			_drop(_shield)
 		shield = value
+## A sack of your supplies.
+var loot := false:
+	set(value):
+		if value and not loot:
+			_loot = _joint(_upper, Vector3(0.05, 0.16, 0.24))
+			_far(_part(_loot, _ball(0.17), Vector3(0, 0.15, 0), _paint(Color(0.52, 0.42, 0.28))))
+			_wear(_loot, BodyPlans.loot())
+		elif loot and not value:
+			_drop(_loot)
+		loot = value
 
 var tunic := StandardMaterial3D.new()
+## The detailed body for up close, and the parts of the simple one it replaces. The detailed
+## parts are only in the scene while you're near, since each costs something even when it's
+## too far away to see. Each goes with the joint it belongs to.
+var _fine: Array[MeshInstance3D] = []
+var _fine_joints: Array[Node3D] = []
+var _simple: Array[MeshInstance3D] = []
+var _simple_joints: Array[Node3D] = []
+var _is_close := false
+var _close_clock := randf() * CLOSE_CHECK
+var _dyed: Array[MeshInstance3D] = []  ## Those that take the color of the tunic,
+var _dye := Color(0, 0, 0, 0)          ## which was this,
+var _dye_flash := -1.0                 ## and this bright from a hit.
 var _shield: Node3D
+var _loot: Node3D
+var _vest: Node3D                   ## Armor over the clothes, for your fighters.
+var _cape: Node3D
+var _look := randi() % BodyPlans.LOOKS
 
 var _time := randf() * 10.0
 var _phase := randf() * TAU
@@ -113,44 +142,54 @@ func _ready() -> void:
 	tunic.emission_enabled = true
 	tunic.emission_energy_multiplier = 0.0
 	Shapes.add_weave(tunic)
-	var skin := _paint(SKINS.pick_random(), true)
+	if raider and kind == BodyPlans.VILLAGER:
+		kind = Raider.Kind.BRAWLER
+	var skin := _paint(BodyPlans.skin_of(_look), true)
+	var is_bare := kind == Raider.Kind.BRUTE  # No sleeves.
 	var trousers := _paint(Color(0.13, 0.11, 0.11) if raider else [Color(0.25, 0.21, 0.18), Color(0.20, 0.21, 0.23), Color(0.31, 0.26, 0.19)].pick_random())
 	var dark := _paint(Color(0.10, 0.08, 0.07))
 	_upper = _joint(self, Vector3(0, HIP, 0))
-	var chest := _part(_upper, _limb(0.195, 0.155, 0.40), Vector3(0, 0.46, 0), tunic)
+	var chest := _far(_part(_upper, _limb(0.195, 0.155, 0.40), Vector3(0, 0.46, 0), tunic))
 	chest.scale = Vector3(1.0, 1.0, 0.68)
 	_skirt = _joint(_upper, Vector3(0, 0.08, 0))
-	var skirt := _part(_skirt, _cone(0.165, 0.262, 0.30), Vector3(0, -0.13, 0), tunic)
+	var skirt := _part(_skirt, _cone(0.165, 0.240, 0.30), Vector3(0, -0.13, 0), tunic)
 	skirt.scale = Vector3(0.95, 1.0, 0.95)
-	var belt := _part(_upper, _cone(0.172, 0.178, 0.055), Vector3(0, 0.09, 0), dark, false)
-	belt.scale = Vector3(1.0, 1.0, 0.76)
-	_part(_upper, _cone(0.055, 0.065, 0.12), Vector3(0, 0.60, 0.01), skin, false)
+	_wear(_upper, BodyPlans.chest(randi() % BodyPlans.DRESSES if not raider else 0, kind))
+	_wear(_skirt, BodyPlans.skirt(kind))
 	_head = _joint(_upper, Vector3(0, 0.66, 0))
-	_part(_head, _ball(0.128), Vector3(0, 0.10, 0), skin).scale = Vector3(0.92, 1.18, 1.04)
-	_part(_head, _ball(0.024), Vector3(0, 0.085, -0.135), skin, false).scale = Vector3(0.8, 1.3, 1.2)
+	_far(_part(_head, _ball(0.128), Vector3(0, 0.10, 0), skin)).scale = Vector3(0.92, 1.18, 1.04)
+	_wear(_head, BodyPlans.head(_look, kind))
 	for side: float in [-1.0, 1.0]:
-		_part(_head, _ball(0.015), Vector3(side * 0.047, 0.118, -0.117), dark, false)
 		var leg := _joint(self, Vector3(side * 0.095, HIP, 0))
 		_part(leg, _limb(0.088, 0.064, THIGH), Vector3.ZERO, trousers)
 		var shin := _joint(leg, Vector3(0, -THIGH, 0))
 		_part(shin, _limb(0.062, 0.046, SHIN), Vector3.ZERO, dark if raider else trousers)
 		var foot := _joint(shin, Vector3(0, -SHIN, 0))
-		var boot := _part(foot, _ball(0.062), Vector3(0, 0.005, -0.055), dark)
+		var boot := _far(_part(foot, _ball(0.062), Vector3(0, 0.005, -0.055), dark))
 		boot.scale = Vector3(0.85, 0.9, 2.05)
+		_wear(shin, BodyPlans.shin(kind))
+		_wear(foot, BodyPlans.foot(kind))
 		_legs.append(leg)
 		_shins.append(shin)
 		_feet.append(foot)
 		var arm := _joint(_upper, SHOULDER * Vector3(side, 1, 1))
-		_part(arm, _limb(0.068, 0.052, UPPER_ARM), Vector3.ZERO, tunic)
+		var sleeve := _part(arm, _limb(0.068, 0.052, UPPER_ARM), Vector3.ZERO, skin if is_bare else tunic)
+		if not is_bare:
+			_far(sleeve)
+		_wear(arm, BodyPlans.arm(kind, side))
 		var forearm := _joint(arm, Vector3(0, -UPPER_ARM, 0))
 		_part(forearm, _limb(0.050, 0.037, FOREARM), Vector3.ZERO, skin)
-		_part(forearm, _ball(0.048), Vector3(0, -FOREARM - 0.03, 0), skin, false).scale = Vector3(0.75, 1.2, 1.0)
+		_far(_part(forearm, _ball(0.048), Vector3(0, -FOREARM - 0.03, 0), skin, false)).scale = Vector3(0.75, 1.2, 1.0)
+		_wear(forearm, BodyPlans.forearm(_look, kind, side))
 		_arms.append(arm)
 		_forearms.append(forearm)
 	_wrist = _joint(_forearms[1], Vector3(0, -FOREARM - 0.03, 0))
-	_add_headwear(dark)
-	_add_tools()
+	_add_headwear()
 	_show_tool()
+	if kind == Raider.Kind.CHIEF:
+		_cape = _joint(_upper, Vector3(0, 0.585, 0.155))
+		_far(_part(_cape, _box(Vector3(0.44, 0.94, 0.03)), Vector3(0, -0.47, 0.03), _paint(BodyPlans.BLOOD))).rotation.x = -0.10
+		_wear(_cape, BodyPlans.cape())
 	_count += 1
 	if animate and _count % (RED_BEARERS if raider else BEARERS) == 0:
 		_torch = Torch.held(_forearms[0], 8.0, 1.5)
@@ -163,6 +202,8 @@ func _ready() -> void:
 func dress(hat: bool, helmet: bool) -> void:
 	_hat.visible = hat and not helmet
 	_helmet.visible = helmet
+	if _vest:
+		_vest.visible = helmet
 	if _hair:
 		_hair.visible = not helmet
 
@@ -202,6 +243,13 @@ func collapse() -> void:
 func _process(delta: float) -> void:
 	if not animate:
 		return
+	_close_clock -= delta
+	if _close_clock <= 0.0:
+		_close_clock = CLOSE_CHECK
+		var eye := get_viewport().get_camera_3d()
+		_come_close(eye != null and eye.global_position.distance_to(global_position) * eye.fov / 75.0 < CLOSE + 2.0 * float(_is_close))
+	if _is_close:
+		_match_colors()
 	if _fall >= 0.0:
 		if _fall < FALL_TIME + 0.4:
 			_pose_fall(delta)
@@ -483,7 +531,7 @@ func _process(delta: float) -> void:
 		twist -= 0.10 * hit
 		arm -= Vector2(0.10, 0.16) * hit
 	elif hit > 0.0:
-		if raider:
+		if raider and tool != Tool.BOW:
 			var raised := _strike_left > STRIKE_TIME * 0.55
 			arm.y = 2.7 if raised else 0.9
 			elbow.y = 1.1 if raised else 0.1
@@ -539,13 +587,15 @@ func _process(delta: float) -> void:
 	_head.rotation.x = lerpf(_head.rotation.x, nod - lean * 0.7, blend)
 	_pose_spear(hit, blend)
 	_pose_rifle(hit, blend)
+	if _cape:  # It trails behind, and flaps.
+		_turn(_cape, clampf(speed * 0.16, 0.0, 0.75) + 0.05 * sin(_time * (2.0 + speed * 2.0)) - lean, blend * 0.35)
 	if _torch and _torch.lit:
 		_torch.global_basis = global_basis * Basis(Vector3.RIGHT, -0.12)  # Upright, whatever the arm does.
 
 
 ## The left hand can hold a torch.
 func _has_free_hand() -> bool:
-	return act in [Act.NONE, Act.READY, Act.STRETCH, Act.WATCH, Act.TALK, Act.WARM] and tool in [Tool.NONE, Tool.SPEAR, Tool.CLUB]
+	return act in [Act.NONE, Act.READY, Act.STRETCH, Act.WATCH, Act.TALK, Act.WARM] and tool in [Tool.NONE, Tool.SPEAR, Tool.CLUB, Tool.SWORD]
 
 
 ## How far the head has to turn to look at something.
@@ -635,28 +685,32 @@ func _pose_rifle(hit: float, blend: float) -> void:
 
 # --- Building the body ---
 
-func _add_headwear(dark: Material) -> void:
-	var hair := _paint(HAIRS.pick_random())
+func _add_headwear() -> void:
 	_hair = _joint(_head, Vector3.ZERO)
-	_part(_hair, _ball(0.128), Vector3(0, 0.132, 0.022), hair).scale = Vector3(1.0, 1.12, 1.06)
-	if randf() < 0.4:
-		_part(_head, _ball(0.075), Vector3(0, 0.015, -0.078), hair, false).scale = Vector3(1.05, 1.0, 0.8)
+	_part(_hair, _ball(0.128), Vector3(0, 0.132, 0.022), _paint(BodyPlans.hair_of(_look))).scale = Vector3(1.0, 1.12, 1.06)
 	_hat = _joint(_head, Vector3(0, 0.205, 0.01))
-	var straw := _paint(Color(0.72, 0.58, 0.32))
-	_part(_hat, _cone(0.27, 0.285, 0.022), Vector3.ZERO, straw)
-	_part(_hat, _cone(0.085, 0.135, 0.12), Vector3(0, 0.06, 0), straw)
 	_helmet = _joint(_head, Vector3(0, 0.13, 0.008))
-	var steel := _paint(Color(0.16, 0.14, 0.14) if raider else METAL.darkened(0.25))
-	_part(_helmet, _dome(0.152), Vector3(0, -0.01, 0), steel).scale = Vector3(1.0, 1.15, 1.08)
-	_part(_helmet, _cone(0.158, 0.172, 0.03), Vector3(0, 0.0, 0), steel).scale = Vector3(1.0, 1.0, 1.08)
-	_part(_helmet, _box(Vector3(0.022, 0.10, 0.015)), Vector3(0, -0.045, -0.163), steel, false)
-	if raider:
+	if not raider:
+		_wear(_hair, BodyPlans.hair(_look))
+		var straw := _paint(Color(0.72, 0.58, 0.32))
+		_far(_part(_hat, _cone(0.27, 0.285, 0.022), Vector3.ZERO, straw))
+		_far(_part(_hat, _cone(0.085, 0.135, 0.12), Vector3(0, 0.06, 0), straw))
+		_wear(_hat, BodyPlans.straw_hat())
+		_vest = _joint(_upper, Vector3.ZERO)
+		_wear(_vest, BodyPlans.vest())
+	_wear(_helmet, BodyPlans.helmet(kind))
+	var is_hood := kind in [Raider.Kind.ARCHER, Raider.Kind.THIEF]
+	var shell := _paint(Color(0.33, 0.10, 0.08) if kind == Raider.Kind.ARCHER else Color(0.09, 0.09, 0.10) if is_hood else Color(0.16, 0.14, 0.14) if raider else METAL.darkened(0.25))
+	_far(_part(_helmet, _dome(0.152), Vector3(0, -0.01, 0), shell)).scale = Vector3(1.0, 1.15, 1.08)
+	_far(_part(_helmet, _cone(0.158, 0.172, 0.03), Vector3.ZERO, shell)).scale = Vector3(1.0, 1.0, 1.08)
+	if raider and not is_hood:
 		var horn := _paint(Color(0.62, 0.56, 0.45))
+		var big := 1.5 if kind == Raider.Kind.CHIEF else 1.0
 		for side: float in [-1.0, 1.0]:
-			var low := _part(_helmet, _cone(0.022, 0.034, 0.12), Vector3(side * 0.185, 0.075, 0), horn)
-			low.rotation.z = side * -1.05
-			var high := _part(_helmet, _cone(0.0, 0.022, 0.15), Vector3(side * 0.262, 0.165, 0), horn)
+			_far(_part(_helmet, _cone(0.022, 0.034, 0.12), Vector3(side * 0.185, 0.075, 0), horn)).rotation.z = side * -1.05
+			var high := _far(_part(_helmet, _cone(0.0, 0.022, 0.15), Vector3(side * 0.262, 0.120 + 0.045 * big, 0), horn))
 			high.rotation.z = side * -0.25
+			high.scale = Vector3(big, big, big)
 	dress(false, raider)
 	_bundle = _joint(_upper, Vector3(0.20, 0.60, 0.02))
 	var wood := _paint(Color(0.38, 0.27, 0.18))
@@ -666,56 +720,86 @@ func _add_headwear(dark: Material) -> void:
 
 
 ## Tools point forward from the hand when the arm hangs down, so they end up over the
-## shoulder when it's raised. The spear moves on its own.
-func _add_tools() -> void:
+## shoulder when it's raised. The spear and the rifle move on their own. Up close you see the
+## same ones you can pick up, turned edge down. Nobody has a tool made before they need it.
+func _make_tool(which: Tool) -> Node3D:
 	var wood := _paint(WOOD)
 	var metal := _paint(METAL)
-	var made := func(kind: Tool, length: float, thick: float, paint: Material) -> Node3D:
-		var tool_node := _joint(_wrist, Vector3.ZERO)
-		var handle := _part(tool_node, _cone(thick, thick, length), Vector3(0, 0, 0.14 - length / 2.0), paint)
-		handle.rotation.x = PI / 2.0
-		_tools[kind] = tool_node
-		return tool_node
-	if raider:
-		var black := _paint(Color(0.20, 0.15, 0.12))
-		var club: Node3D = made.call(Tool.CLUB, 0.75, 0.026, black)
-		var end := _part(club, _cone(0.065, 0.035, 0.34), Vector3(0, 0, -0.52), black)
-		end.rotation.x = -PI / 2.0
-		for turn in 4:
-			var spike := _part(club, _cone(0.0, 0.014, 0.07), Vector3(cos(turn * PI / 2.0) * 0.075, sin(turn * PI / 2.0) * 0.075, -0.58), metal, false)
-			spike.rotation.z = turn * PI / 2.0 - PI / 2.0
-		return
-	_part(made.call(Tool.HOE, 1.25, 0.018, wood), _box(Vector3(0.17, 0.17, 0.018)), Vector3(0, -0.085, -1.10), metal)
-	var axe: Node3D = made.call(Tool.AXE, 0.78, 0.018, wood)
-	_part(axe, _box(Vector3(0.028, 0.15, 0.09)), Vector3(0, -0.055, -0.59), metal)
-	_part(axe, _box(Vector3(0.012, 0.05, 0.14)), Vector3(0, -0.140, -0.59), metal)
-	_part(made.call(Tool.HAMMER, 0.42, 0.016, wood), _box(Vector3(0.055, 0.14, 0.06)), Vector3(0, -0.01, -0.27), metal)
-	var bow := _joint(_forearms[0], Vector3(0, -FOREARM - 0.03, 0))
-	for side: float in [-1.0, 1.0]:
-		var half := _part(bow, _cone(0.008, 0.016, 0.56), Vector3(0, 0.045, side * 0.26), wood)
-		half.rotation.x = side * (PI / 2.0 - 0.30)
-	_tools[Tool.BOW] = bow
-	var spear := _joint(_upper, Vector3(0.25, 0.20, -0.33))
-	_part(spear, _cone(0.016, 0.018, 2.1), Vector3.ZERO, wood)
-	_part(spear, _cone(0.0, 0.042, 0.24), Vector3(0, 1.15, 0), metal).scale = Vector3(1, 1, 0.4)
-	_part(spear, _cone(0.026, 0.022, 0.07), Vector3(0, 1.02, 0), metal, false)
-	_tools[Tool.SPEAR] = spear
-	var pick: Node3D = made.call(Tool.PICKAXE, 0.86, 0.018, wood)
-	for side: float in [-1.0, 1.0]:
-		var spike := _part(pick, _cone(0.006, 0.026, 0.30), Vector3(0, side * 0.145, -0.63 + 0.03), metal)
-		spike.rotation.x = side * 0.22 + (PI if side < 0.0 else 0.0)
-	var rifle := _joint(_upper, Vector3(0.02, 0.24, -0.27))
-	var barrel := _part(rifle, _cone(0.011, 0.014, 0.74), Vector3(0, 0.035, -0.42), _paint(Color(0.17, 0.17, 0.19)))
-	barrel.rotation.x = -PI / 2.0
-	_part(rifle, _box(Vector3(0.036, 0.05, 0.62)), Vector3(0, 0.005, -0.18), wood)
-	_part(rifle, _box(Vector3(0.036, 0.11, 0.24)), Vector3(0, -0.045, 0.21), wood).rotation.x = 0.16
-	_part(rifle, _box(Vector3(0.028, 0.04, 0.16)), Vector3(0, 0.04, 0.02), metal, false)
-	_tools[Tool.RIFLE] = rifle
+	var black := _paint(Color(0.20, 0.15, 0.12))
+	var hand: Node3D = _forearms[0] if which == Tool.BOW else _upper if which in [Tool.SPEAR, Tool.RIFLE] else _wrist
+	var at := Vector3(0, -FOREARM - 0.03, 0) if which == Tool.BOW else Vector3(0.25, 0.20, -0.33) if which == Tool.SPEAR else Vector3(0.02, 0.24, -0.27) if which == Tool.RIFLE else Vector3.ZERO
+	var made := _joint(hand, at)
+	var handle := func(length: float, thick: float, paint: Material) -> void:
+		_far(_part(made, _cone(thick, thick, length), Vector3(0, 0, 0.14 - length / 2.0), paint)).rotation.x = PI / 2.0
+	var close: MeshInstance3D = null
+	match which:
+		Tool.CLUB:
+			handle.call(0.75, 0.026, black)
+			_far(_part(made, _cone(0.065, 0.035, 0.34), Vector3(0, 0, -0.52), black)).rotation.x = -PI / 2.0
+			close = _wear(made, ItemPlans.club())
+		Tool.MAUL:
+			handle.call(1.05, 0.026, black)
+			_far(_part(made, _box(Vector3(0.20, 0.34, 0.20)), Vector3(0, 0, -0.80), _paint(Color(0.24, 0.23, 0.25))))
+			close = _wear(made, ItemPlans.maul())
+		Tool.SWORD:
+			handle.call(0.62, 0.014, metal)
+			close = _wear(made, ItemPlans.item(Items.Kind.SWORD, true))
+			if close:
+				close.scale = Vector3.ONE * 0.62
+		Tool.HOE:
+			handle.call(1.25, 0.018, wood)
+			_far(_part(made, _box(Vector3(0.17, 0.17, 0.018)), Vector3(0, -0.085, -1.10), metal))
+			close = _wear(made, ItemPlans.hoe())
+		Tool.AXE:
+			handle.call(0.78, 0.018, wood)
+			_far(_part(made, _box(Vector3(0.028, 0.15, 0.09)), Vector3(0, -0.055, -0.59), metal))
+			_far(_part(made, _box(Vector3(0.012, 0.05, 0.14)), Vector3(0, -0.140, -0.59), metal))
+			close = _wear(made, ItemPlans.item(Items.Kind.AXE, true))
+			if close:
+				close.rotation.z = PI
+			if raider:
+				made.scale = Vector3.ONE * 1.35
+		Tool.HAMMER:
+			handle.call(0.42, 0.016, wood)
+			_far(_part(made, _box(Vector3(0.055, 0.14, 0.06)), Vector3(0, -0.01, -0.27), metal))
+			close = _wear(made, ItemPlans.item(Items.Kind.HAMMER, true))
+			if close:
+				close.rotation.z = PI
+		Tool.PICKAXE:
+			handle.call(0.86, 0.018, wood)
+			for side: float in [-1.0, 1.0]:
+				_far(_part(made, _cone(0.006, 0.026, 0.30), Vector3(0, side * 0.145, -0.60), metal)).rotation.x = side * 0.22 + (PI if side < 0.0 else 0.0)
+			close = _wear(made, ItemPlans.item(Items.Kind.PICKAXE, true))
+			if close:
+				close.rotation.z = PI
+		Tool.BOW:
+			for side: float in [-1.0, 1.0]:
+				_far(_part(made, _cone(0.008, 0.016, 0.56), Vector3(0, 0.045, side * 0.26), wood)).rotation.x = side * (PI / 2.0 - 0.30)
+			close = _wear(made, ItemPlans.item(Items.Kind.BOW, true))
+			if close:
+				close.rotation.x = -PI / 2.0
+				close.scale = Vector3.ONE * 0.86
+		Tool.SPEAR:
+			_far(_part(made, _cone(0.016, 0.018, 2.1), Vector3.ZERO, wood))
+			_far(_part(made, _cone(0.0, 0.042, 0.24), Vector3(0, 1.15, 0), metal)).scale = Vector3(1, 1, 0.4)
+			close = _wear(made, ItemPlans.long_spear())
+		Tool.RIFLE:
+			_far(_part(made, _cone(0.011, 0.014, 0.74), Vector3(0, 0.035, -0.42), black)).rotation.x = -PI / 2.0
+			_far(_part(made, _box(Vector3(0.036, 0.05, 0.62)), Vector3(0, 0.005, -0.18), wood))
+			_far(_part(made, _box(Vector3(0.036, 0.11, 0.24)), Vector3(0, -0.045, 0.21), wood)).rotation.x = 0.16
+			close = _wear(made, ItemPlans.item(Items.Kind.RIFLE, true))
+			if close:
+				close.scale = Vector3.ONE * 0.86
+	return made
 
 
 func _show_tool() -> void:
-	for kind in _tools:
-		_tools[kind].visible = kind == tool
+	if not _wrist:
+		return
+	if tool != Tool.NONE and not _tools.has(tool):
+		_tools[tool] = _make_tool(tool)
+	for which in _tools:
+		_tools[which].visible = which == tool
 
 
 func _joint(parent: Node3D, at: Vector3) -> Node3D:
@@ -735,6 +819,86 @@ func _part(parent: Node3D, mesh: Mesh, at: Vector3, paint: Material, shadow := t
 		part.visibility_range_end = DETAIL
 	parent.add_child(part)
 	return part
+
+
+## A simple part that a detailed one takes the place of up close.
+func _far(part: MeshInstance3D) -> MeshInstance3D:
+	if animate:
+		_simple.append(part)
+		_simple_joints.append(part.get_parent())
+		if _is_close:
+			_shade_only(part, true)
+	return part
+
+
+## The simple parts still throw the shadow up close. Nobody can tell, and it's far less to draw.
+func _shade_only(part: MeshInstance3D, only: bool) -> void:
+	if part.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+		part.visible = not only
+	else:
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if only else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+## A detailed piece, only for up close.
+func _wear(joint: Node3D, mesh: ArrayMesh) -> MeshInstance3D:
+	if not animate:
+		return null
+	var piece := MeshInstance3D.new()
+	piece.mesh = mesh
+	_fine.append(piece)
+	_fine_joints.append(joint)
+	piece.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if mesh.surface_get_name(0) == "tunic":
+		_dyed.append(piece)
+		_dye_flash = -1.0
+	if _is_close:
+		joint.add_child(piece)
+	return piece
+
+
+## Swaps the simple body for the detailed one, or back.
+func _come_close(is_close: bool) -> void:
+	if is_close == _is_close:
+		return
+	_is_close = is_close
+	for i in _fine.size():
+		if is_close:
+			_fine_joints[i].add_child(_fine[i])
+		else:
+			_fine_joints[i].remove_child(_fine[i])
+	for part in _simple:
+		_shade_only(part, is_close)
+
+
+## Takes off something with everything that hangs on it.
+func _drop(joint: Node3D) -> void:
+	for lists: Array in [[_fine, _fine_joints], [_simple, _simple_joints]]:
+		for i in range(lists[1].size() - 1, -1, -1):
+			if lists[1][i] == joint:
+				lists[0][i].queue_free()
+				lists[0].remove_at(i)
+				lists[1].remove_at(i)
+	joint.queue_free()
+
+
+## The parts that aren't in the scene right now don't go away by themselves.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for part in _fine:
+			if is_instance_valid(part) and not part.is_inside_tree():
+				part.free()
+
+
+## The detailed clothes follow the color of the simple ones.
+func _match_colors() -> void:
+	var flash := tunic.emission_energy_multiplier
+	if _dye == tunic.albedo_color and _dye_flash == flash:
+		return
+	_dye = tunic.albedo_color
+	_dye_flash = flash
+	for piece in _dyed:
+		piece.set_instance_shader_parameter("tunic", _dye)
+		piece.set_instance_shader_parameter("flash", tunic.emission * flash)
 
 
 # Everyone shares the same few meshes and paints, so a big crowd stays cheap to draw.

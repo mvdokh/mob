@@ -68,6 +68,22 @@ func walkable_point(point: Vector3) -> Vector3:
 	return on_ground(NavigationServer3D.map_get_closest_point(get_world_3d().navigation_map, on_ground(point)))
 
 
+## The same for somewhere near a place people can already stand. Looking at all the ground
+## there is takes most of a millisecond, so this only does it when something is in the way.
+func walkable_near(from: Vector3, point: Vector3) -> Vector3:
+	return on_ground(point) if _has_room(point) and is_open(from, point) else walkable_point(point)
+
+
+func _has_room(point: Vector3) -> bool:
+	var body := SphereShape3D.new()
+	body.radius = 0.55
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = body
+	query.transform.origin = on_ground(point) + Vector3.UP * 0.8
+	query.collision_mask = PROP_LAYER | Station.SOLID_LAYER
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
 ## Whether you can walk straight from one place to another: no water, walls, trees or steep
 ## ground in between. Looking up a route scans the whole island, so this is far cheaper.
 func is_open(from: Vector3, to: Vector3) -> bool:

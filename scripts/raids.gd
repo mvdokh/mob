@@ -2,7 +2,9 @@ class_name Raids
 extends Node3D
 ## The rival's attacks. Before each one, smoke rises where the raiders are gathering, on
 ## the sides of home closest to its fires. Raids get bigger and tougher over time, and
-## bigger with every fire the rival holds, so taking its fires makes them smaller.
+## bigger with every fire the rival holds, so taking its fires makes them smaller. They grow
+## with your village too. New kinds of raiders join in as they go on, and part of each later
+## raid heads straight for your home, whatever fires are on the way.
 
 signal announced(text: String)
 signal beaten_back
@@ -11,16 +13,25 @@ enum Phase { CALM, GATHERING, FIGHT }
 
 const SIZES: Array[int] = [2, 4, 7, 10, 13, 17, 21, 25]
 const GROWTH := 2                  ## After the last size above, this many more each time.
-const CAMP_SHARE := 3              ## Every camp you've beaten takes this many away.
+const CAMP_SHARE := 2              ## Every camp you've beaten takes this many away.
+const VILLAGE := 20                ## Past this many people, every few of yours
+const PEOPLE_PER_RAIDER := 10      ## bring one more raider.
+const HOMEWARD_FROM := 3           ## From this raid on, one side goes straight for home.
 const MAX_SIZE := 40
 const EXTRA_FROM := 3              ## From this raid on, every two red outposts send one more,
 const MOST_EXTRA := 5              ## up to this many.
+const THIEVES_FROM := 2            ## The first raid with a thief in it,
+const ARCHERS_FROM := 3            ## with archers,
+const BRUTES_FROM := 4             ## with a brute,
+const CHIEFS_FROM := 6             ## and with a chief to lead it.
 const TWO_SIDES_FROM := 3
-const LATE_FROM := 6               ## After this raid they get tougher faster, so a village that
+const THREE_SIDES_FROM := 7
+const LATE_FROM := 8               ## After this raid they get tougher faster, so a village that
 const LATE_TOUGHNESS := 2          ## never strikes back can't hold out forever.
 const FIRST_CALM := 75.0
-const CALM := 60.0
-const GATHER := 25.0
+const CALM := 55.0
+const GATHER := 24.0
+const LONGEST := 150.0             ## After this long the next raid gets ready, even if some are left.
 
 @export var world: World
 @export var site: Site
@@ -38,7 +49,13 @@ func raiders_left() -> int:
 	return party().size()
 
 
-## Everyone on the way to one of your fires, not counting guards and settlers.
+## Everyone on the way to one of your fires, whether they're part of a raid or came to take
+## one back.
+func attackers() -> Array[Node]:
+	return get_tree().get_nodes_in_group(&"raiders").filter(func(r) -> bool: return r.is_attacking())
+
+
+## Everyone in the raid itself.
 func party() -> Array[Node]:
 	return get_tree().get_nodes_in_group(&"raiders").filter(func(r) -> bool: return r.duty == Raider.Duty.RAID)
 
@@ -48,16 +65,39 @@ func strength() -> int:
 	var extra := (site.red_fires().size() - site.red_camps().size()) / 2 if number >= EXTRA_FROM else 0
 	var beyond := maxi(0, number - SIZES.size()) * GROWTH
 	var beaten := (site.camps.size() - site.red_camps().size()) * CAMP_SHARE
-	return clampi(Settings.scaled(SIZES[mini(number, SIZES.size()) - 1] + beyond + mini(extra, MOST_EXTRA) - beaten), SIZES[0], MAX_SIZE)
+	@warning_ignore("integer_division")
+	var envy := maxi(0, get_tree().get_nodes_in_group(&"workers").size() - VILLAGE) / PEOPLE_PER_RAIDER
+	return clampi(Settings.scaled(SIZES[mini(number, SIZES.size()) - 1] + beyond + mini(extra, MOST_EXTRA) + envy - beaten), SIZES[0], MAX_SIZE)
 
 
 func sides() -> int:
-	return 2 if number >= TWO_SIDES_FROM else 1
+	return 3 if number >= THREE_SIDES_FROM else 2 if number >= TWO_SIDES_FROM else 1
 
 
-func spawn(at: Vector3, exact := false) -> Raider:
+## What the raider in this place of a raid is.
+func kind_for(place: int) -> Raider.Kind:
+	var stage := number - Settings.KINDS_LATER[Settings.difficulty]
+	if stage >= CHIEFS_FROM:
+		if place == 0:
+			return Raider.Kind.CHIEF
+		place -= 1
+	@warning_ignore("integer_division")
+	var brutes := clampi((stage - BRUTES_FROM) / 2 + 1, 0, 4) if stage >= BRUTES_FROM else 0
+	if place < brutes:
+		return Raider.Kind.BRUTE
+	place -= brutes
+	@warning_ignore("integer_division")
+	var thieves := clampi((stage + 1) / 3, 1, 3) if stage >= THIEVES_FROM else 0
+	if place < thieves:
+		return Raider.Kind.THIEF
+	return Raider.Kind.ARCHER if stage >= ARCHERS_FROM and place % 3 == 0 else Raider.Kind.BRAWLER
+
+
+func spawn(at: Vector3, exact := false, kind := Raider.Kind.BRAWLER) -> Raider:
 	var raider: Raider = raider_scene.instantiate()
+	raider.kind = kind
 	raider.site = site
+	raider.announced.connect(announced.emit)
 	raider.position = at if exact else world.walkable_point(at)
 	add_child(raider)
 	return raider
@@ -82,6 +122,10 @@ func _physics_process(delta: float) -> void:
 				phase = Phase.CALM
 				clock = CALM
 				beaten_back.emit()
+			elif clock < -LONGEST:
+				number += 1
+				phase = Phase.CALM
+				clock = CALM
 
 
 func _gather() -> void:
@@ -133,7 +177,11 @@ func _attack() -> void:
 		@warning_ignore("integer_division")
 		var ring := i / camps.size()
 		var angle := TAU * ring / 6.0
-		var raider := spawn(camps[i % camps.size()] + Vector3(cos(angle), 0, sin(angle)) * (2.0 + 1.6 * floorf(ring / 6.0)))
+		var raider := spawn(camps[i % camps.size()] + Vector3(cos(angle), 0, sin(angle)) * (2.0 + 1.6 * floorf(ring / 6.0)), false, kind_for(i))
+		raider.den = raider.global_position
+		if number >= HOMEWARD_FROM and i % camps.size() == 0:
+			raider.beacon = site.beacon
+		raider.haul = Raider.HAUL + 2 * number
 		raider.toughen(number - 1 + LATE_TOUGHNESS * maxi(0, number - LATE_FROM))
 
 

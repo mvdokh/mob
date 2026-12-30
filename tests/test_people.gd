@@ -221,7 +221,7 @@ func case_red_fires_say_what_they_need() -> void:
 	await frames(10)
 	rival.enabled = false
 	var camp := site.camps[0]
-	check(camp.label() == "Red camp  %d guards\nBring %d fighters" % [Stronghold.GUARDS[0], Stronghold.GUARDS[0] + Outpost.MARGIN], camp.label().replace("\n", " / "))
+	check(camp.label() == "Red camp  %d guards\nBring %d fighters" % [Stronghold.GUARDS[0], Stronghold.GUARDS[0] + Outpost.MARGIN + 1], camp.label().replace("\n", " / "))
 
 
 func case_guide_leads_to_a_win() -> void:
@@ -261,7 +261,7 @@ func case_guide_leads_to_a_win() -> void:
 	guide.update()
 	check(guide.text == "Go with them", "on their way: %s" % guide.text)
 	squad.order_free(squad.fighters())
-	while squad.fighters().size() < Stronghold.GUARDS[0] + Outpost.MARGIN:
+	while squad.fighters().size() < site.camps[0].fighters_needed():
 		squad.settle(Vector3(squad.workers.size() % 10, 0, 5)).arm()
 	guide.update()
 	check(guide.fire == site.camps[0], "%d fighters: %s" % [squad.fighters().size(), guide.text])
@@ -300,3 +300,20 @@ func case_bodies_move() -> void:
 	w.arm()
 	await frames(10)
 	check(body.tool == Puppet.Tool.SPEAR and body._helmet.visible, "fighters carry a spear and wear a helmet")
+
+
+func case_a_big_group_finds_places_quickly() -> void:
+	await until(func() -> bool: return world.is_mapped(), 5)
+	var slowest := 0
+	var wrong := 0
+	for middle: Vector3 in [Vector3(0, 0, -20), Vector3(25, 0, 5), Vector3(-22, 0, 12), Vector3(0, 0, 0), site.camps[0].global_position]:
+		var from := Time.get_ticks_usec()
+		var spots := squad.spots_around(middle, 40)
+		slowest = maxi(slowest, Time.get_ticks_usec() - from)
+		check(spots.size() == 40, "everyone gets a place around %.0f, %.0f" % [middle.x, middle.z])
+		for spot in spots:
+			var real := world.walkable_point(spot)
+			if Vector2(real.x - spot.x, real.z - spot.z).length() > 0.8:
+				wrong += 1
+	check(wrong == 0, "%d of 200 places aren't somewhere people can stand" % wrong)
+	print("  slowest group of 40: %.1f ms" % (slowest / 1000.0))

@@ -3,8 +3,8 @@ extends Outpost
 ## A red camp. Beat them all and you win. Each one farther from your home is bigger, and the
 ## last is a fort with walls. A camp you've beaten is yours to live in.
 
-const GUARDS: Array[int] = [9, 16, 24, 34]     ## At first. A few more as raids go by.
-const GUARD_HEALTH: Array[int] = [1, 3, 5, 7]  ## On top of what others have.
+const GUARDS: Array[int] = [9, 16, 23, 29]     ## At first. A few more as raids go by.
+const GUARD_HEALTH: Array[int] = [1, 3, 4, 5]  ## On top of what others have.
 const CAMP_HEALTH: Array[int] = [160, 260, 380, 600]
 const TENTS: Array[int] = [3, 4, 5, 6]
 const FORT := 3                    ## The level with walls.
@@ -33,6 +33,11 @@ func set_level(new_level: int) -> void:
 	title = "Red fort" if level == FORT else "Red camp"
 	full_health = CAMP_HEALTH[level]
 	health = full_health
+
+
+## Chiefs and brutes take more beating than the rest.
+func fighters_needed() -> int:
+	return mini(guard_count() + MARGIN + 1 + level, ENOUGH)
 
 
 ## Tents all around, except on the side facing your home.

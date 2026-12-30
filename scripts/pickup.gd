@@ -24,7 +24,6 @@ func _ready() -> void:
 	elif item == Items.Kind.SPYGLASS:
 		thing.rotation.y = 0.8
 		thing.position.y = 0.04
-	Shapes.merge(thing)
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.40
 	torus.outer_radius = 0.44
